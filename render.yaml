@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: lex-advogados
+    runtime: node
+    plan: 0.5c-512mb
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: lex-postgres
+          property: connectionString
+      - key: REGISTRATION_CODE
+        generateValue: true
+databases:
+  - name: lex-postgres
+    databaseName: lex_advogados
+    user: lex
+    plan: 0.1c-256mb
+    region: frankfurt
+    postgresMajorVersion: "17"
+    diskSizeGB: 5
+    ipAllowList: []
