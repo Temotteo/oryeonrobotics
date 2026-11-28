@@ -10,8 +10,14 @@ import {
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import { createPool, schema } from "./lib/db.mjs";
-import { sourceUrl, fetchOfficial, compare } from "./lib/legal.mjs";
+import {
+  sourceUrl,
+  fetchOfficial,
+  compare,
+  TRIBUNAL_URL,
+} from "./lib/legal.mjs";
 import { extractText } from "./lib/extract.mjs";
+import { analyseWithAI, aiConfiguration } from "./lib/ai.mjs";
 
 const derive = promisify(scrypt);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -71,6 +77,34 @@ export async function createApp(db, options = {}) {
   if (production && !registrationCode)
     throw new Error("REGISTRATION_CODE é obrigatório em produção.");
   const limits = new Map();
+  const aiConfig = options.ai ?? {};
+  const readOfficial = options.readOfficial ?? fetchOfficial;
+  const aiRequests = new Map(),
+    aiPending = new Set();
+  async function useAI(userId, action) {
+    if (!aiConfiguration(aiConfig).apiKey)
+      fail(
+        503,
+        "A IA ainda não está configurada. Adicione OPENAI_API_KEY no Environment do serviço Render.",
+      );
+    const now = Date.now();
+    for (const [key, value] of aiRequests)
+      if (value.until < now) aiRequests.delete(key);
+    const limit = aiRequests.get(userId) || { count: 0, until: now + 60000 };
+    if (aiPending.has(userId) || limit.count >= 6)
+      fail(
+        429,
+        "Aguarde a análise actual ou tente novamente dentro de um minuto.",
+      );
+    limit.count++;
+    aiRequests.set(userId, limit);
+    aiPending.add(userId);
+    try {
+      return await action();
+    } finally {
+      aiPending.delete(userId);
+    }
+  }
   const server = http.createServer(async (req, res) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
@@ -211,6 +245,56 @@ export async function createApp(db, options = {}) {
         ).rows[0];
       if (!user) fail(401, "Inicie sessão para continuar.");
       if (path === "/api/me" && method === "GET") return send(200, { user });
+      if (path === "/api/ai/config" && method === "GET") {
+        const config = aiConfiguration(aiConfig);
+        return send(200, {
+          enabled: Boolean(config.apiKey),
+          model: config.model,
+          tribunalUrl: TRIBUNAL_URL,
+        });
+      }
+      if (path === "/api/tribunal/read" && method === "POST") {
+        const b = await body(req);
+        let target;
+        try {
+          target = sourceUrl(b.url || TRIBUNAL_URL);
+        } catch (error) {
+          fail(400, error.message);
+        }
+        const result = await useAI(user.id, async () => {
+          let page;
+          try {
+            page = await readOfficial(target);
+          } catch {
+            fail(
+              422,
+              "Não foi possível ler a fonte oficial. O portal pode estar indisponível ou protegido. Abra a ligação e importe o PDF ou texto manualmente. Nenhum conteúdo foi enviado à IA.",
+            );
+          }
+          const analysis = await analyseWithAI(
+            "Descreve o conteúdo efectivamente lido nesta página ou documento do Tribunal Supremo. Identifica se é um índice. Não analises o conteúdo de ligações que não foram abertas.",
+            [
+              {
+                title: page.title,
+                url: page.url,
+                content: page.text,
+                provenance: "Texto obtido da ligação oficial nesta consulta",
+              },
+            ],
+            aiConfig,
+          );
+          return {
+            analysis,
+            page: {
+              title: page.title,
+              url: page.url,
+              kind: page.kind,
+              links: page.links,
+            },
+          };
+        });
+        return send(200, result);
+      }
       if (path === "/api/logout" && method === "POST") {
         await db.query("DELETE FROM sessions WHERE token=$1", [digest(token)]);
         cookie("", 0);
@@ -382,13 +466,39 @@ export async function createApp(db, options = {}) {
           fail(400, e.message);
         }
         let content, provenance;
-        if (b.content?.trim()) {
+        if (b.fileData) {
+          if (
+            typeof b.fileData !== "string" ||
+            !/^[A-Za-z0-9+/]*={0,2}$/.test(b.fileData) ||
+            typeof b.fileName !== "string" ||
+            !/\.(pdf|docx|txt)$/i.test(b.fileName)
+          )
+            fail(400, "Seleccione um PDF, DOCX ou TXT válido.");
+          const bytes = Buffer.from(b.fileData, "base64");
+          if (!bytes.length || bytes.length > 8_000_000)
+            fail(400, "O limite por ficheiro é 8 MB.");
+          try {
+            content = await extractText(b.fileName, bytes);
+          } catch {
+            fail(
+              422,
+              "Não foi possível extrair texto. Cole uma transcrição da fonte.",
+            );
+          }
+          if (content.length < 100)
+            fail(
+              422,
+              "O ficheiro não tem texto suficiente. Cole uma transcrição da fonte.",
+            );
+          provenance =
+            "Ficheiro fornecido pelo utilizador; origem e autenticidade não verificadas automaticamente";
+        } else if (b.content?.trim()) {
           content = field(b.content, "texto da fonte", 300000);
           provenance =
             "Texto fornecido pelo utilizador; não verificado automaticamente";
         } else {
           try {
-            const result = await fetchOfficial(url);
+            const result = await readOfficial(url);
             url = result.url;
             content = result.text;
             provenance = "Texto recolhido da ligação oficial";
@@ -432,8 +542,33 @@ export async function createApp(db, options = {}) {
           ...docs.map((d) => d.extracted_text),
         ].join("\n");
         const sources = (
-          await db.query("SELECT * FROM sources WHERE user_id=$1", [user.id])
+          await db.query(
+            "SELECT * FROM sources WHERE user_id=$1 ORDER BY created_at DESC",
+            [user.id],
+          )
         ).rows;
+        if (b.mode === "ai") {
+          if (b.consent !== true)
+            fail(
+              400,
+              "Confirme o envio do contexto e dos textos dos documentos à OpenAI.",
+            );
+          const ranked = compare(text, sources);
+          const scores = new Map(ranked.map((r) => [r.id, r.score]));
+          const candidates = [...sources].sort(
+            (a, b) => (scores.get(b.id) || 0) - (scores.get(a.id) || 0),
+          );
+          const analysis = await useAI(user.id, () =>
+            analyseWithAI(text, candidates, aiConfig),
+          );
+          return send(200, {
+            analysis,
+            documentCount: docs.length,
+            unreadDocuments: docs
+              .filter((d) => !d.extracted_text)
+              .map((d) => d.name),
+          });
+        }
         return send(200, {
           results: compare(text, sources),
           sourceCount: sources.length,

@@ -12,6 +12,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "cheerio": "^1.2.0",
     "mammoth": "^1.13.0",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1"

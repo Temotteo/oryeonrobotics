@@ -6,6 +6,11 @@ let user = null,
   view = "dashboard",
   current = null,
   register = false;
+let aiConfig = {
+  enabled: false,
+  model: "",
+  tribunalUrl: "https://www.ts.gov.mz/acordaos-do-tribunal-supremo/",
+};
 const icons = {
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   folder: "M3 7V5h7l2 3h9v12H3z",
@@ -99,9 +104,10 @@ function auth() {
   };
 }
 async function load() {
-  [cases, sources] = await Promise.all([
+  [cases, sources, aiConfig] = await Promise.all([
     api("/cases").then((r) => r.cases),
     api("/sources").then((r) => r.sources),
+    api("/ai/config"),
   ]);
   shell();
 }
@@ -143,6 +149,10 @@ function shell() {
           : view === "deadlines"
             ? agenda()
             : detail();
+  if (view === "sources")
+    document
+      .querySelector("#content")
+      .insertAdjacentHTML("afterbegin", tribunalReader());
   bind();
 }
 const head = (title, description, button = "") =>
@@ -265,6 +275,56 @@ function library() {
     `<div class="notice">A comparação utiliza apenas as fontes que importar. Os portais podem bloquear consultas automáticas; nesse caso, abra o documento oficial e importe o texto com a respectiva ligação.</div><div class="dashboard-grid"><section class="card"><header class="card-head"><h2>Referências importadas</h2><span class="badge">${sources.length} fontes</span></header>${sources.length ? sources.map((s) => `<article class="source-item"><h3>${esc(s.title)}</h3><a class="source-url" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a><p class="muted"><small>${esc(s.provenance)}</small></p><div class="actions"><small>Importado em ${date(s.created_at)}</small><button class="ghost" data-delete-source="${s.id}">Remover</button></div></article>`).join("") : empty("Uma biblioteca com origem identificada", "Importe uma decisão ou diploma de um dos três portais para começar a comparar.", `<button class="secondary" data-action="new-source">Importar primeira fonte</button>`, "book")}</section><section class="card"><header class="card-head"><h2>Portais oficiais</h2></header><div class="card-body">${officialLinks()}</div></section></div>`
   );
 }
+function tribunalReader() {
+  return `<section class="card"><header class="card-head"><h2>Acórdãos do Tribunal Supremo · Leitura com IA</h2>${icon("book")}</header><div class="card-body"><p>Leia a <a href="${esc(aiConfig.tribunalUrl)}" target="_blank" rel="noopener noreferrer">página de acórdãos</a> e escolha as decisões que pretende consultar. Cada leitura abre apenas a ligação seleccionada.</p>${!aiConfig.enabled ? '<div class="notice">A IA está por configurar. No Render, adicione OPENAI_API_KEY ao Environment do serviço. A chave fica apenas no servidor.</div>' : ""}<form id="tribunal-form"><label>Página ou PDF oficial<input name="url" type="url" required value="${esc(aiConfig.tribunalUrl)}"></label><button type="submit" ${aiConfig.enabled ? "" : "disabled"}>Ler fonte com OpenAI</button><p><small>Envia apenas o texto desta fonte pública à OpenAI. Pode gerar custos de API. Não envia processos nesta leitura.</small></p></form></div><div id="tribunal-result" aria-live="polite"></div></section>`;
+}
+function renderAI(result) {
+  return `<header class="card-head"><h2>Análise assistida por IA</h2><span class="badge">${esc(result.model)}</span></header><div class="card-body"><h3>Contexto e alcance</h3><p class="notes">${esc(result.summary)}</p><small>${result.sourceCount} fontes enviadas · ${date(result.checkedAt)}</small></div>${result.findings.map((f) => `<article class="analysis-result"><h3><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.sourceId)} · ${esc(f.title)}</a></h3><small>${esc(f.provenance)}</small><blockquote>${esc(f.excerpt)}</blockquote><p class="notes">${esc(f.analysis)}</p><h3>Diferenças e pontos a confirmar</h3><p class="notes">${esc(f.differences)}</p></article>`).join("")}${!result.findings.length ? '<div class="card-body"><p>Não há conclusões com excertos confirmados para apresentar.</p></div>' : ""}<div class="card-body"><h3>Limitações da leitura</h3><ul>${result.limitations.map((l) => `<li>${esc(l)}</li>`).join("")}</ul><details><summary>Fontes efectivamente enviadas</summary><ul>${result.sourceScope.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.id)} · ${esc(s.title)}</a>${s.truncated ? " (texto parcial)" : ""}</li>`).join("")}</ul></details></div>`;
+}
+async function readTribunal(url) {
+  const form = document.querySelector("#tribunal-form"),
+    target = document.querySelector("#tribunal-result");
+  const button = form.querySelector("button");
+  button.disabled = true;
+  button.textContent = "A ler a fonte…";
+  target.innerHTML =
+    '<div class="card-body">A obter o documento oficial e a preparar a análise…</div>';
+  try {
+    const result = await api("/tribunal/read", {
+      method: "POST",
+      body: { url },
+    });
+    target.innerHTML =
+      renderAI(result.analysis) +
+      `<div class="card-body"><button id="import-read-source" class="secondary">Importar esta fonte na biblioteca</button><h3 class="section-gap">Ligações encontradas na página</h3><p class="muted">Estes documentos ainda não foram lidos. Seleccione uma ligação para a consultar.</p>${result.page.links.length ? result.page.links.map((link, index) => `<div class="source-link"><span class="source-info"><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></span><button class="secondary" data-read-link="${index}">Ler com IA</button></div>`).join("") : "<p>Não foram encontradas outras ligações a acórdãos nesta fonte.</p>"}</div>`;
+    target.querySelector("#import-read-source").onclick = () =>
+      sourceDialog(result.page);
+    target.querySelectorAll("[data-read-link]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          const link = result.page.links[Number(b.dataset.readLink)];
+          form.elements.url.value = link.url;
+          readTribunal(link.url);
+        }),
+    );
+  } catch (error) {
+    target.innerHTML = `<div class="card-body"><p class="error" role="alert">${esc(error.message)}</p><p>Abra a fonte no portal ou importe um PDF/transcrição na biblioteca para analisar o conteúdo disponível.</p><button id="manual-source" class="secondary">Importar manualmente</button></div>`;
+    target.querySelector("#manual-source").onclick = () =>
+      sourceDialog({ url });
+  } finally {
+    button.disabled = false;
+    button.textContent = "Ler fonte com OpenAI";
+  }
+}
+async function fileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () =>
+      reject(new Error("Não foi possível ler o ficheiro."));
+    reader.readAsDataURL(file);
+  });
+}
 function detail() {
   const c = current.case;
   return (
@@ -285,7 +345,7 @@ function detail() {
       )
       .join(
         "",
-      )}</div>${c.notes ? `<h3 class="section-gap">Notas e contexto</h3><div class="notes">${esc(c.notes)}</div>` : ""}</div></section><section class="card"><header class="card-head"><h2>Documentos do processo</h2><span class="badge">${current.documents.length}</span></header><div class="card-body">${current.documents.length ? current.documents.map((d) => `<div class="document-row">${icon("file")}<div class="document-info"><strong>${esc(d.name)}</strong><small>${esc(d.extraction_status)} · ${date(d.created_at)}</small></div><div class="actions"><a href="/api/documents/${d.id}" title="Descarregar documento">Descarregar</a><button class="ghost" data-text="${d.id}">Texto</button><button class="ghost" data-delete-doc="${d.id}" aria-label="Eliminar ${esc(d.name)}">×</button></div></div>`).join("") : '<p class="muted">Ainda não há documentos neste processo.</p>'}<label class="upload">${icon("file")} &nbsp; Adicionar documento<input id="upload" type="file" accept=".pdf,.docx,.txt,.md,.eml"><small>PDF, Word, TXT, MD ou EML · Até 8 MB</small></label><small>PDF digitalizado pode precisar de transcrição manual. EML é lido como texto bruto.</small></div></section></div><section class="card"><header class="card-head"><h2>Correspondência com jurisprudência</h2>${icon("search")}</header><div class="card-body"><p class="muted">Cruze o contexto e os documentos deste processo com as ${sources.length} fontes da sua biblioteca.</p><form id="analysis-form"><label>Correspondência ou questão adicional<textarea name="text" rows="6" maxlength="100000" placeholder="Cole aqui uma carta, notificação ou questão que pretende comparar…"></textarea></label><div class="notice">Pesquisa por semelhança textual, com excertos e origem. Não produz pareceres nem prevê decisões judiciais.</div><button type="submit" class="full">${icon("search")} &nbsp; Encontrar correspondências</button></form></div></section></div><section class="card" id="analysis-results" hidden></section>`
+      )}</div>${c.notes ? `<h3 class="section-gap">Notas e contexto</h3><div class="notes">${esc(c.notes)}</div>` : ""}</div></section><section class="card"><header class="card-head"><h2>Documentos do processo</h2><span class="badge">${current.documents.length}</span></header><div class="card-body">${current.documents.length ? current.documents.map((d) => `<div class="document-row">${icon("file")}<div class="document-info"><strong>${esc(d.name)}</strong><small>${esc(d.extraction_status)} · ${date(d.created_at)}</small></div><div class="actions"><a href="/api/documents/${d.id}" title="Descarregar documento">Descarregar</a><button class="ghost" data-text="${d.id}">Texto</button><button class="ghost" data-delete-doc="${d.id}" aria-label="Eliminar ${esc(d.name)}">×</button></div></div>`).join("") : '<p class="muted">Ainda não há documentos neste processo.</p>'}<label class="upload">${icon("file")} &nbsp; Adicionar documento<input id="upload" type="file" accept=".pdf,.docx,.txt,.md,.eml"><small>PDF, Word, TXT, MD ou EML · Até 8 MB</small></label><small>PDF digitalizado pode precisar de transcrição manual. EML é lido como texto bruto.</small></div></section></div><section class="card"><header class="card-head"><h2>Correspondência com jurisprudência</h2>${icon("search")}</header><div class="card-body"><p class="muted">Cruze o contexto e os documentos deste processo com as ${sources.length} fontes da sua biblioteca.</p><form id="analysis-form"><label>Correspondência ou questão adicional<textarea name="text" rows="6" maxlength="100000" placeholder="Cole aqui uma carta, notificação ou questão que pretende comparar…"></textarea></label><label>Tipo de análise<select name="mode"><option value="lexical">Correspondência textual (local)</option><option value="ai" ${aiConfig.enabled ? "" : "disabled"}>Análise com OpenAI ${aiConfig.enabled ? "" : "— por configurar"}</option></select></label><label class="consent"><input type="checkbox" name="consent"> Ao usar IA, autorizo enviar à OpenAI o assunto, notas, correspondência, texto dos documentos deste processo e fontes seleccionadas.</label><div class="notice">A análise com IA exige revisão do advogado e pode ter custos de API. Até 8 fontes por análise. A pesquisa textual é feita localmente.</div><button type="submit" class="full">${icon("search")} &nbsp; Encontrar correspondências</button></form></div></section></div><section class="card" id="analysis-results" hidden></section>`
   );
 }
 function openDialog(title, html, submit) {
@@ -323,11 +383,18 @@ function caseDialog(c = {}) {
     },
   );
 }
-function sourceDialog() {
+function sourceDialog(source = {}) {
   openDialog(
     "Importar fonte jurídica",
-    `<label>Título da decisão ou diploma<input name="title" required maxlength="200" placeholder="Título e referência da fonte"></label><label>Ligação oficial<input name="url" type="url" required placeholder="https://mozjuris.ts.gov.mz/…"></label><label>Texto da fonte (opcional)<textarea name="content" maxlength="300000" rows="9" placeholder="Cole o texto se o portal não permitir a leitura automática."></textarea></label><small>Deixe o texto vazio para tentar ler a ligação. Texto colado fica identificado como fornecido pelo utilizador e requer conferência na fonte.</small>`,
+    `<label>Título da decisão ou diploma<input name="title" required maxlength="200" placeholder="Título e referência da fonte" value="${esc(source.title)}"></label><label>Ligação oficial<input name="url" type="url" required value="${esc(source.url)}" placeholder="https://www.ts.gov.mz/…"></label><label>Texto da fonte (opcional)<textarea name="content" maxlength="300000" rows="9" placeholder="Cole o texto se o portal não permitir a leitura automática."></textarea></label><label>Ou importar ficheiro oficial<input id="source-file" type="file" accept=".pdf,.docx,.txt"><small>Até 8 MB. O ficheiro tem prioridade sobre o texto colado.</small></label><small>Sem texto ou ficheiro, tenta ler a ligação HTML ou PDF. Conteúdo fornecido por si fica identificado como não verificado automaticamente.</small>`,
     async (data) => {
+      const file = modal.querySelector("#source-file").files[0];
+      if (file) {
+        if (file.size > 8_000_000)
+          throw new Error("O limite por ficheiro é 8 MB.");
+        data.fileName = file.name;
+        data.fileData = await fileBase64(file);
+      }
       await api("/sources", { method: "POST", body: data });
       await load();
       toast("Fonte adicionada à biblioteca.");
@@ -341,6 +408,12 @@ async function openCase(id) {
   window.scrollTo(0, 0);
 }
 function bind() {
+  const tribunalForm = document.querySelector("#tribunal-form");
+  if (tribunalForm)
+    tribunalForm.onsubmit = (e) => {
+      e.preventDefault();
+      readTribunal(new FormData(tribunalForm).get("url"));
+    };
   app.querySelectorAll("[data-nav]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -491,10 +564,20 @@ function bind() {
       try {
         const result = await api(`/cases/${current.case.id}/analysis`, {
           method: "POST",
-          body: Object.fromEntries(new FormData(analysis)),
+          body: {
+            ...Object.fromEntries(new FormData(analysis)),
+            consent: analysis.elements.consent.checked,
+          },
         });
         const el = document.querySelector("#analysis-results");
         el.hidden = false;
+        if (result.analysis) {
+          el.innerHTML =
+            renderAI(result.analysis) +
+            `<div class="card-body"><small>${result.documentCount} documentos do processo</small>${result.unreadDocuments.length ? `<div class="notice">Documentos sem texto: ${result.unreadDocuments.map(esc).join(", ")}</div>` : ""}</div>`;
+          el.scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
         el.innerHTML = `<header class="card-head"><h2>Resultados da comparação</h2><span class="badge">${result.results.length} correspondências</span></header><div class="card-body"><p class="muted">${esc(result.method)}</p><small>${result.sourceCount} fontes consultadas · ${result.documentCount} documentos do processo</small>${result.unreadDocuments.length ? `<div class="notice section-gap">Documentos sem texto: ${result.unreadDocuments.map(esc).join(", ")}. Adicione transcrições para os incluir.</div>` : ""}</div>${result.results.length ? result.results.map((r) => `<article class="analysis-result"><h3><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></h3><small>${esc(r.provenance)} · ${date(r.importedAt)}</small><div class="chips">${r.matches.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>${r.excerpts.map((t) => `<blockquote>${esc(t)}</blockquote>`).join("")}</article>`).join("") : empty(result.sourceCount ? "Sem correspondências suficientes" : "A biblioteca ainda está vazia", result.sourceCount ? "Não foram encontrados dois ou mais termos relevantes em comum. Isto não significa que não exista jurisprudência aplicável." : "Importe decisões ou legislação na Biblioteca jurídica e repita a pesquisa.", "", "book")}`;
         el.scrollIntoView({ behavior: "smooth", block: "start" });
       } catch (error) {

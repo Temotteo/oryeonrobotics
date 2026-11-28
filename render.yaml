@@ -16,6 +16,9 @@ services:
           property: connectionString
       - key: REGISTRATION_CODE
         generateValue: true
+      # Adicionar OPENAI_API_KEY manualmente no Environment do serviço.
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
 databases:
   - name: lex-postgres
     databaseName: lex_advogados

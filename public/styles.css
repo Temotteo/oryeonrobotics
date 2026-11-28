@@ -16,6 +16,25 @@
   --line: #e0e6e2;
   --red: #a63d38;
 }
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.consent input {
+  width: auto;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+#tribunal-result li {
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+#tribunal-result .source-link {
+  gap: 12px;
+}
 * {
   box-sizing: border-box;
 }

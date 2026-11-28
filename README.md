@@ -9,16 +9,32 @@ Aplicação em português para gestão de processos e documentos de advogados em
 - Criar, editar, pesquisar, filtrar, arquivar e eliminar processos; clientes, referência, tribunal, área, notas e prazo manual.
 - Agenda e painel com contagens reais, sem dados jurídicos fictícios de demonstração.
 - Documentos PDF, DOCX, TXT, MD e EML até 8 MB, guardados em PostgreSQL (BYTEA). Downloads autenticados, extracção de texto em worker com limite de tempo e transcrição manual.
-- Biblioteca pessoal de fontes: https://mozjuris.ts.gov.mz, https://ts.gov.mz e https://mozlex.ts.gov.mz. Importação por URL HTTPS ou texto colado com ligação oficial.
+- Biblioteca pessoal de fontes: https://mozjuris.ts.gov.mz, https://ts.gov.mz (incluindo www.ts.gov.mz) e https://mozlex.ts.gov.mz. Importação por URL HTTPS (HTML, TXT ou PDF), texto colado ou ficheiro PDF/DOCX/TXT com ligação oficial.
 - Comparação de documentos e correspondência com a biblioteca, com termos coincidentes, excertos e referências.
+- Leitura assistida por OpenAI da página https://www.ts.gov.mz/acordaos-do-tribunal-supremo/ e de decisões seleccionadas, com ligações para os documentos encontrados.
+- Análise de processos com IA opcional, excertos conferidos no texto enviado e indicação das fontes efectivamente incluídas.
 
 ## Limites da pesquisa jurídica
 
-A análise é lexical e explicável, **não é um parecer jurídico nem uma integração de IA generativa**. Procura pelo menos dois termos em comum, ordena pelo número de coincidências e devolve até oito fontes. Não verifica a vigência da lei, o valor de precedente, a identidade dos factos ou a probabilidade de êxito. O corpus contém apenas fontes importadas pelo utilizador; não há pesquisa integral nem sincronização automática dos portais.
+Existem dois modos. A comparação textual é local: procura pelo menos dois termos em comum, ordena por coincidências e devolve até oito fontes. A análise com IA usa a Responses API da OpenAI com saída estruturada e fontes fornecidas pelo servidor. Nenhum modo garante a vigência da lei, o valor de precedente ou a probabilidade de êxito. A revisão por advogado continua necessária. O corpus de comparação contém apenas fontes importadas pelo utilizador; não há pesquisa integral nem sincronização automática dos portais.
 
-Os portais podem impor bloqueios anti-robô. A aplicação não contorna esses bloqueios: apresenta o erro e permite colar o texto. A proveniência distingue texto obtido da ligação oficial de texto fornecido pelo utilizador. Uma ligação oficial não autentica por si só o texto colado. Confira sempre o conteúdo e a data na fonte. Páginas de navegação podem ser importadas: prefira a ligação de uma decisão ou diploma específico. A importação automática de fontes aceita HTML/TXT; para fontes em PDF, transcreva o excerto ou extraia-o através dos documentos de um processo.
+Os portais podem impor bloqueios anti-robô. A aplicação não contorna esses bloqueios: apresenta o erro e permite importar um ficheiro ou colar o texto. A proveniência distingue conteúdo obtido da ligação oficial de conteúdo fornecido pelo utilizador. Uma ligação oficial não autentica por si só o texto ou ficheiro carregado. Confira sempre o conteúdo e a data na fonte. A página de acórdãos pode ser apenas um índice: a aplicação mostra até 60 ligações oficiais encontradas, mas só lê o documento escolhido pelo utilizador. Não afirma ter lido todos os acórdãos. Redireccionamentos para domínios externos (incluindo páginas de protecção) são recusados.
 
-Não há OCR para PDFs digitalizados. EML é tratado como texto bruto (sem descodificação MIME de anexos). Documentos com falha de extracção continuam disponíveis para download e transcrição. A aplicação não envia documentos a fornecedores de IA. Só consulta os portais ao importar uma URL.
+Não há OCR para PDFs digitalizados. EML é tratado como texto bruto (sem descodificação MIME de anexos). Documentos de processo com falha de extracção continuam disponíveis para download e transcrição. A leitura pública com IA envia somente o texto da fonte escolhida. A análise de processo com IA exige confirmação no formulário antes de enviar assunto, notas, correspondência, texto dos documentos e fontes seleccionadas à OpenAI. O nome do cliente não é acrescentado como campo separado, mas pode estar nos textos. A comparação textual não envia dados à OpenAI.
+
+## Activar a OpenAI no Render
+
+1. Crie uma chave no projecto pretendido da OpenAI: https://platform.openai.com/api-keys.
+2. Em **Render → lex-advogados → Environment**, adicione `OPENAI_API_KEY` como variável secreta e guarde com novo deploy. Nunca coloque a chave no GitHub ou no navegador.
+3. `OPENAI_MODEL` usa `gpt-4.1-mini` por defeito e pode ser alterado para outro modelo com Responses API e Structured Outputs. Configure limites de despesa no projecto OpenAI; as chamadas podem gerar custos.
+4. Na **Biblioteca jurídica**, use **Ler fonte com OpenAI**. A ligação inicial é a página de acórdãos indicada. Escolha **Ler com IA** junto a um documento para o abrir separadamente. Para usar esse documento na análise de processos, importe-o na biblioteca.
+5. Num processo, escolha **Análise com OpenAI** e confirme o envio dos textos. Sem a chave, a opção aparece indisponível; a aplicação e a comparação local continuam a funcionar.
+
+O servidor obtém o HTML/PDF antes de chamar a API: a IA recebe texto efectivo, não apenas uma URL. Se o portal bloquear o acesso, não se faz a chamada à OpenAI. Importe manualmente o PDF ou texto na biblioteca e analise-o através do processo. Os pedidos usam `store:false`, mas isso não é uma garantia de retenção zero por parte do fornecedor; aplique as definições e políticas do projecto OpenAI adequadas aos documentos tratados.
+
+Cada chamada inclui até 8 fontes, dando prioridade às correspondências lexicais e depois às fontes mais recentes. São enviados no máximo os primeiros 12 000 caracteres de cada fonte; o resultado assinala textos parciais e fontes omitidas. Contextos de processo com mais de 60 000 caracteres são recusados explicitamente. Os excertos devolvidos são conferidos com o texto enviado; conclusões com fonte desconhecida ou excerto não encontrado são omitidas e sinalizadas. Essa conferência valida a presença do excerto, não a correcção da interpretação. Há um pedido simultâneo e até 6 tentativas por minuto por utilizador, por instância, e timeout de 60 segundos para a OpenAI.
+
+Referências de implementação: [Responses / quickstart](https://developers.openai.com/api/docs/quickstart), [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
 
 ## Executar localmente
 
