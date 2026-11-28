@@ -13,6 +13,25 @@ Aplicação em português para gestão de processos e documentos de advogados em
 - Comparação de documentos e correspondência com a biblioteca, com termos coincidentes, excertos e referências.
 - Leitura assistida por OpenAI da página https://www.ts.gov.mz/acordaos-do-tribunal-supremo/ e de decisões seleccionadas, com ligações para os documentos encontrados.
 - Análise de processos com IA opcional, excertos conferidos no texto enviado e indicação das fontes efectivamente incluídas.
+- Extensão Chrome/Edge para importar lotes de PDFs após verificação humana no portal, com código temporário, resultados individuais, deduplicação e download dos originais.
+
+## Importação assistida pelo navegador
+
+Na **Biblioteca jurídica → Ligar extensão e importar em lote**, descarregue o ZIP, descomprima-o e instale a pasta em `chrome://extensions` ou `edge://extensions` através de **Modo de programador → Carregar expandida**. A extensão é distribuída com o projecto, sem publicação na loja. As instruções completas estão em [`extension/README.md`](extension/README.md).
+
+1. Na Lex autenticada, gere e copie um código temporário de ligação.
+2. Abra o portal oficial no navegador e conclua pessoalmente a verificação humana. Vá à página que contém ligações aos PDFs.
+3. Clique no ícone da extensão: abre-se um separador de importação. Cole o código, confirme o domínio da sua Lex e permita o acesso a esse domínio.
+4. Seleccione até 30 documentos e importe. Mantenha ambos os separadores abertos. A extensão procura até 100 ligações na página actual; não navega automaticamente pelas páginas seguintes.
+5. Veja os resultados individuais e use **Actualizar biblioteca** na Lex. Os PDFs originais ficam disponíveis para download autenticado; o texto extraído passa a fazer parte das fontes para análise.
+
+A extensão usa a sessão do portal no navegador, sem exportar cookies, palavras-passe ou tokens de sessão. O token da Lex não é injectado no portal e só permite importação e consulta do estado da ligação. Fica apenas na memória do separador da extensão, expira após 30 minutos e permite até 30 tentativas no servidor. **Terminar ligação** na Lex revoga-o. Gerar outro código substitui a ligação anterior. Pedidos de importação não utilizam a OpenAI.
+
+Os pedidos aos portais são sequenciais, com intervalo de um segundo. Perante HTML de verificação, erros de acesso ou redireccionamento, o lote pára para intervenção humana; não tenta resolver o desafio. Só são lidos PDFs da mesma origem da página aberta. PDFs até 8 MB e 200 páginas, com texto extraível; sem OCR. O visualizador PDF interno do navegador não permite a injecção do leitor: use a página HTML com as ligações.
+
+Os PDFs são identificados por SHA-256, por conta, com deduplicação atómica no PostgreSQL. Repetir um lote não duplica PDFs binariamente idênticos importados pela extensão; fontes antigas/manuais sem hash e PDFs com bytes diferentes não são comparados. Quando o mesmo ficheiro aparece noutra URL, mantém-se a primeira referência. Importações com extracção falhada não criam uma fonte. A origem declarada pelo navegador é registada, mas não é uma autenticação independente do documento pelo servidor.
+
+Depois de editar a extensão, execute `npm run package:extension` e inclua `public/lex-browser-import.zip` no commit. Não é necessário novo serviço Render, chave OpenAI ou acesso externo ao PostgreSQL. O esquema adicional é criado no arranque sem alterar os dados existentes. Cada actualização da extensão requer descarregar o ZIP e recarregar a pasta instalada no navegador.
 
 ## Limites da pesquisa jurídica
 

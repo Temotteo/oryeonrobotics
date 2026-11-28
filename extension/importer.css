@@ -1,0 +1,129 @@
+:root {
+  font:
+    16px/1.6 system-ui,
+    sans-serif;
+  color: #243832;
+  background: #f4f6f5;
+}
+* {
+  box-sizing: border-box;
+}
+main {
+  max-width: 960px;
+  margin: 40px auto;
+  padding: 0 24px;
+}
+header {
+  background: #102f28;
+  color: white;
+  border-radius: 12px;
+  padding: 32px;
+}
+h1 {
+  font-size: 1.8rem;
+  line-height: 1.25;
+}
+h2 {
+  font-size: 1.2rem;
+}
+.brand {
+  font:
+    38px Georgia,
+    serif;
+  color: #e5ca92;
+}
+.brand small {
+  font: 12px system-ui;
+  letter-spacing: 3px;
+}
+section {
+  background: white;
+  border: 1px solid #dce5de;
+  border-radius: 10px;
+  padding: 26px;
+  margin-top: 22px;
+}
+label {
+  display: block;
+}
+input[type="password"],
+input[type="url"] {
+  width: 100%;
+  padding: 12px;
+  margin: 8px 0 15px;
+  font: inherit;
+  border: 1px solid #bbcdbf;
+  border-radius: 5px;
+}
+button {
+  font: 600 14px system-ui;
+  background: #143f31;
+  color: white;
+  border: 1px solid #143f31;
+  border-radius: 6px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+button.secondary {
+  background: white;
+  color: #143f31;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.document {
+  padding: 15px 0;
+  border-bottom: 1px solid #e1e8e2;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.document input {
+  margin-top: 7px;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.document a {
+  display: block;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.document label {
+  flex: 1;
+}
+.muted {
+  color: #63776a;
+}
+a {
+  color: #236847;
+}
+li {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.error,
+#message {
+  color: #9a3029;
+}
+.success {
+  color: #236847;
+}
+details {
+  margin-top: 20px;
+}
+#connection {
+  overflow-wrap: anywhere;
+}
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 3px solid #bb994f;
+  outline-offset: 3px;
+}

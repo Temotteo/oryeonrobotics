@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Lex — Importação de acórdãos",
+  "version": "1.0.0",
+  "description": "Importa PDFs seleccionados de portais oficiais para a sua biblioteca Lex, após a verificação humana no navegador.",
+  "minimum_chrome_version": "120",
+  "permissions": ["activeTab", "scripting"],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Importar acórdãos para a Lex" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
+}

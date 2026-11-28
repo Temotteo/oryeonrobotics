@@ -272,8 +272,60 @@ function library() {
       "Construa a base de referências para os seus processos.",
       `<button data-action="new-source">${icon("plus")} &nbsp; Importar fonte</button>`,
     ) +
-    `<div class="notice">A comparação utiliza apenas as fontes que importar. Os portais podem bloquear consultas automáticas; nesse caso, abra o documento oficial e importe o texto com a respectiva ligação.</div><div class="dashboard-grid"><section class="card"><header class="card-head"><h2>Referências importadas</h2><span class="badge">${sources.length} fontes</span></header>${sources.length ? sources.map((s) => `<article class="source-item"><h3>${esc(s.title)}</h3><a class="source-url" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a><p class="muted"><small>${esc(s.provenance)}</small></p><div class="actions"><small>Importado em ${date(s.created_at)}</small><button class="ghost" data-delete-source="${s.id}">Remover</button></div></article>`).join("") : empty("Uma biblioteca com origem identificada", "Importe uma decisão ou diploma de um dos três portais para começar a comparar.", `<button class="secondary" data-action="new-source">Importar primeira fonte</button>`, "book")}</section><section class="card"><header class="card-head"><h2>Portais oficiais</h2></header><div class="card-body">${officialLinks()}</div></section></div>`
+    `<section class="card"><div class="card-body"><h2>Importar pelo navegador</h2><p>Faça a verificação humana no portal e seleccione vários acórdãos. A extensão envia os PDFs para a sua biblioteca, mantendo os cookies no navegador.</p><div class="actions"><button data-action="browser-import">Ligar extensão e importar em lote</button><button class="secondary" data-action="refresh-library">Actualizar biblioteca</button></div></div></section><div class="notice">A comparação utiliza apenas as fontes que importar. Os portais podem bloquear consultas automáticas; nesse caso, abra o documento oficial e importe o texto com a respectiva ligação.</div><div class="dashboard-grid"><section class="card"><header class="card-head"><h2>Referências importadas</h2><span class="badge">${sources.length} fontes</span></header>${sources.length ? sources.map((s) => `<article class="source-item"><h3>${esc(s.title)}</h3><a class="source-url" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a><p class="muted"><small>${esc(s.provenance)}</small></p><div class="actions"><small>Importado em ${date(s.created_at)}</small>${s.has_file ? `<a href="/api/sources/${s.id}/file">Descarregar PDF original</a>` : ""}<button class="ghost" data-delete-source="${s.id}">Remover</button></div></article>`).join("") : empty("Uma biblioteca com origem identificada", "Importe uma decisão ou diploma de um dos três portais para começar a comparar.", `<button class="secondary" data-action="new-source">Importar primeira fonte</button>`, "book")}</section><section class="card"><header class="card-head"><h2>Portais oficiais</h2></header><div class="card-body">${officialLinks()}</div></section></div>`
   );
+}
+function browserImportDialog() {
+  modal.innerHTML = `<header><h2>Importação assistida pelo navegador</h2><button class="ghost" id="close-import" aria-label="Fechar">×</button></header><div class="card-body"><ol><li><a href="/lex-browser-import.zip" download>Descarregar extensão para Chrome / Edge</a>. Descomprima o ZIP.</li><li>Abra <strong>chrome://extensions</strong> ou <strong>edge://extensions</strong>, active o modo de programador e escolha <strong>Carregar expandida</strong>. Seleccione a pasta descomprimida.</li><li>Gere o código abaixo. Abra o portal, faça a verificação humana e clique no ícone da extensão.</li><li>Cole o código na extensão, seleccione os PDFs e importe. Depois, actualize a biblioteca na Lex.</li></ol><p>O código permite apenas importar para a conta <strong>${esc(user.name)}</strong>: 30 minutos, até 30 tentativas. Gerar outro código revoga o anterior.</p><div class="actions"><button id="issue-import">Gerar código temporário</button><button id="revoke-import" class="secondary">Terminar ligação</button></div><label class="section-gap">Código para colar na extensão<input id="import-code" readonly autocomplete="off" placeholder="Gere um código para ligar a extensão"></label><button id="copy-import" class="secondary" disabled>Copiar código</button><p id="import-status" role="status"></p><p class="muted">Mantenha os dois separadores da extensão e do portal abertos durante o lote. PDFs até 8 MB; documentos digitalizados podem precisar de transcrição. Os originais são guardados e duplicados são ignorados.</p></div>`;
+  modal.querySelector("#close-import").onclick = () => modal.close();
+  const field = modal.querySelector("#import-code"),
+    status = modal.querySelector("#import-status"),
+    copy = modal.querySelector("#copy-import");
+  modal.querySelector("#issue-import").onclick = async (event) => {
+    const button = event.target;
+    button.disabled = true;
+    try {
+      const result = await api("/browser-import/session", { method: "POST" });
+      field.value =
+        "LEX1." +
+        btoa(JSON.stringify({ origin: location.origin, token: result.token }));
+      copy.disabled = false;
+      status.textContent = `Válido até ${new Date(result.expiresAt).toLocaleTimeString("pt-PT")}. Não partilhe o código.`;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  modal.querySelector("#revoke-import").onclick = async () => {
+    try {
+      await api("/browser-import/session", { method: "DELETE" });
+      field.value = "";
+      copy.disabled = true;
+      status.textContent =
+        "Ligação revogada. A extensão já não pode enviar novos documentos.";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = "Código copiado. Cole-o na extensão.";
+    } catch {
+      field.focus();
+      field.select();
+      status.textContent = "Seleccione e copie o código manualmente.";
+    }
+  };
+  modal.addEventListener(
+    "close",
+    () => {
+      field.value = "";
+    },
+    { once: true },
+  );
+  modal.showModal();
 }
 function tribunalReader() {
   return `<section class="card"><header class="card-head"><h2>Acórdãos do Tribunal Supremo · Leitura com IA</h2>${icon("book")}</header><div class="card-body"><p>Leia a <a href="${esc(aiConfig.tribunalUrl)}" target="_blank" rel="noopener noreferrer">página de acórdãos</a> e escolha as decisões que pretende consultar. Cada leitura abre apenas a ligação seleccionada.</p>${!aiConfig.enabled ? '<div class="notice">A IA está por configurar. No Render, adicione OPENAI_API_KEY ao Environment do serviço. A chave fica apenas no servidor.</div>' : ""}<form id="tribunal-form"><label>Página ou PDF oficial<input name="url" type="url" required value="${esc(aiConfig.tribunalUrl)}"></label><button type="submit" ${aiConfig.enabled ? "" : "disabled"}>Ler fonte com OpenAI</button><p><small>Envia apenas o texto desta fonte pública à OpenAI. Pode gerar custos de API. Não envia processos nesta leitura.</small></p></form></div><div id="tribunal-result" aria-live="polite"></div></section>`;
@@ -436,6 +488,8 @@ function bind() {
           if (action === "new-case") caseDialog();
           if (action === "edit-case") caseDialog(current.case);
           if (action === "new-source") sourceDialog();
+          if (action === "browser-import") browserImportDialog();
+          if (action === "refresh-library") await load();
           if (action === "logout") {
             await api("/logout", { method: "POST" });
             user = null;

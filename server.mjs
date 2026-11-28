@@ -18,6 +18,13 @@ import {
 } from "./lib/legal.mjs";
 import { extractText } from "./lib/extract.mjs";
 import { analyseWithAI, aiConfiguration } from "./lib/ai.mjs";
+import {
+  issueImportSession,
+  importToken,
+  importStatus,
+  reserveImport,
+  saveBrowserPDF,
+} from "./lib/browser-import.mjs";
 
 const derive = promisify(scrypt);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -77,6 +84,7 @@ export async function createApp(db, options = {}) {
   if (production && !registrationCode)
     throw new Error("REGISTRATION_CODE é obrigatório em produção.");
   const limits = new Map();
+  const importing = new Set();
   const aiConfig = options.ai ?? {};
   const readOfficial = options.readOfficial ?? fetchOfficial;
   const aiRequests = new Map(),
@@ -141,6 +149,10 @@ export async function createApp(db, options = {}) {
           "/": ["index.html", "text/html"],
           "/app.js": ["app.js", "text/javascript"],
           "/styles.css": ["styles.css", "text/css"],
+          "/lex-browser-import.zip": [
+            "lex-browser-import.zip",
+            "application/zip",
+          ],
         };
         const asset = assets[path];
         if (!asset) fail(404, "Página não encontrada.");
@@ -151,6 +163,46 @@ export async function createApp(db, options = {}) {
         return res.end(
           await readFile(new URL(`./public/${asset[0]}`, import.meta.url)),
         );
+      }
+      // Only these two scoped endpoints accept extension origins. No cookies/CORS credentials.
+      if (
+        ["/api/browser-import/status", "/api/browser-import/upload"].includes(
+          path,
+        )
+      ) {
+        const origin = req.headers.origin;
+        if (origin && !/^chrome-extension:\/\/[a-p]{32}$/.test(origin))
+          fail(403, "Origem de extensão não autorizada.");
+        if (origin) {
+          res.setHeader("Access-Control-Allow-Origin", origin);
+          res.setHeader("Vary", "Origin");
+        }
+        if (method === "OPTIONS") {
+          res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+          res.setHeader(
+            "Access-Control-Allow-Headers",
+            "Authorization, Content-Type",
+          );
+          return send(200, { ok: true });
+        }
+        const tokenHash = importToken(req);
+        if (path.endsWith("/status") && method === "GET")
+          return send(200, await importStatus(db, tokenHash));
+        if (path.endsWith("/upload") && method === "POST") {
+          const userId = await reserveImport(db, tokenHash);
+          if (importing.has(userId))
+            fail(429, "Já há um PDF a ser importado para esta conta. Aguarde.");
+          importing.add(userId);
+          try {
+            return send(
+              200,
+              await saveBrowserPDF(db, userId, tokenHash, await body(req)),
+            );
+          } finally {
+            importing.delete(userId);
+          }
+        }
+        fail(405, "Método não permitido.");
       }
       if (!["GET", "HEAD"].includes(method)) {
         const origin = req.headers.origin;
@@ -245,6 +297,18 @@ export async function createApp(db, options = {}) {
         ).rows[0];
       if (!user) fail(401, "Inicie sessão para continuar.");
       if (path === "/api/me" && method === "GET") return send(200, { user });
+      if (path === "/api/browser-import/session") {
+        if (method === "POST")
+          return send(201, await issueImportSession(db, user.id));
+        if (method === "DELETE") {
+          await db.query(
+            "DELETE FROM browser_import_sessions WHERE user_id=$1",
+            [user.id],
+          );
+          return send(200, { ok: true });
+        }
+        fail(405, "Método não permitido.");
+      }
       if (path === "/api/ai/config" && method === "GET") {
         const config = aiConfiguration(aiConfig);
         return send(200, {
@@ -451,7 +515,7 @@ export async function createApp(db, options = {}) {
         return send(200, {
           sources: (
             await db.query(
-              "SELECT id,title,url,provenance,created_at FROM sources WHERE user_id=$1 ORDER BY created_at DESC",
+              "SELECT s.id,s.title,s.url,s.provenance,s.created_at, EXISTS(SELECT 1 FROM source_files f WHERE f.source_id=s.id) AS has_file FROM sources s WHERE s.user_id=$1 ORDER BY s.created_at DESC",
               [user.id],
             )
           ).rows,
@@ -517,6 +581,22 @@ export async function createApp(db, options = {}) {
           [id, user.id, title, url, content, provenance],
         );
         return send(201, { id });
+      }
+      const sourceFile = path.match(/^\/api\/sources\/([a-f0-9-]+)\/file$/);
+      if (sourceFile && method === "GET") {
+        const file = (
+          await db.query(
+            "SELECT f.content FROM source_files f JOIN sources s ON s.id=f.source_id WHERE s.id=$1 AND s.user_id=$2",
+            [sourceFile[1], user.id],
+          )
+        ).rows[0];
+        if (!file) fail(404, "Ficheiro não encontrado.");
+        res.writeHead(200, {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": 'attachment; filename="acordao.pdf"',
+          "Cache-Control": "no-store",
+        });
+        return res.end(file.content);
       }
       const sourceRoute = path.match(/^\/api\/sources\/([a-f0-9-]+)$/);
       if (sourceRoute && method === "DELETE") {

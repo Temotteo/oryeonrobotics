@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lex · Importar acórdãos</title>
+    <link rel="stylesheet" href="importer.css" />
+    <script type="module" src="importer.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="brand">lex <small>ADVOGADOS</small></span>
+        <h1>Importar acórdãos do navegador</h1>
+        <p>
+          Conclua a verificação humana no portal, seleccione os PDFs e
+          importe-os para a sua biblioteca.
+        </p>
+      </header>
+      <section>
+        <h2>1. Ligar à sua conta Lex</h2>
+        <p>
+          Na Lex, abra Biblioteca jurídica → Importar pelo navegador → Gerar
+          código. O código dura 30 minutos e permite até 30 tentativas de
+          importação.
+        </p>
+        <form id="connect-form">
+          <label
+            >Código temporário<input
+              id="pairing"
+              type="password"
+              autocomplete="off"
+              required
+              placeholder="LEX1.…" /></label
+          ><button id="connect">Ligar à Lex</button
+          ><button id="disconnect" type="button" class="secondary" disabled>
+            Desligar
+          </button>
+        </form>
+        <p id="connection" role="status">Ainda não está ligado.</p>
+      </section>
+      <section>
+        <h2>2. Seleccionar documentos</h2>
+        <p id="portal"></p>
+        <p>
+          Procura até 100 ligações a PDFs/downloads na página aberta. Não
+          percorre páginas seguintes nem resolve verificações. Ligações para
+          outro portal devem ser abertas nesse portal.
+        </p>
+        <div class="actions">
+          <button id="scan" class="secondary">
+            Procurar documentos nesta página</button
+          ><button id="select-all" class="secondary">Seleccionar até 30</button
+          ><button id="clear" class="secondary">Limpar selecção</button>
+        </div>
+        <div id="documents"></div>
+        <details>
+          <summary>Adicionar uma ligação directa de PDF</summary>
+          <form id="manual-form">
+            <label
+              >Ligação do mesmo portal<input
+                id="manual-url"
+                type="url"
+                required /></label
+            ><button class="secondary">Adicionar à lista</button>
+          </form>
+        </details>
+      </section>
+      <section>
+        <h2>3. Importar selecção</h2>
+        <p>
+          Os ficheiros são enviados apenas para a Lex indicada acima. Cookies do
+          portal não são enviados à Lex. Esta operação não chama a OpenAI.
+        </p>
+        <p>
+          <strong
+            >Mantenha este separador e o separador do portal abertos até
+            terminar.</strong
+          >
+        </p>
+        <div class="actions">
+          <button id="start" disabled>Importar seleccionados</button
+          ><button id="stop" class="secondary" disabled>
+            Parar após o ficheiro actual
+          </button>
+        </div>
+        <p id="progress" role="status" aria-live="polite"></p>
+        <ol id="results"></ol>
+        <p id="message" role="alert"></p>
+      </section>
+    </main>
+  </body>
+</html>
