@@ -34,6 +34,16 @@ test('JURIS consulta o portal directamente e valida referências e paginação',
   await assert.rejects(searchJuris('recurso',1,async()=>new Response('blocked',{status:403})));
 });
 import {test} from 'node:test';
+import {fetchOfficial} from '../lib/legal.mjs';
+test('importa texto do JURIS sem formulário e rejeita ficha sem decisão',async()=>{
+  const url='https://juris.ts.gov.mz/juris/JURIS:MZ:TS:2023:1/';
+  const read=body=>fetchOfficial(url,{fetchImpl:async()=>new Response(
+    '<main>Entrar<h3>JURIS:MZ:TS:2023:1</h3><h4>Relator: Teste</h4><h4>Sumário</h4>Resumo fictício<h4>Decisão Texto Integral</h4>'+body+'</main>',
+    {headers:{'content-type':'text/html'}})});
+  const result=await read('Decisão fictícia. '.repeat(15)+'<br>Fim.');
+  assert.match(result.text,/^JURIS:MZ:[\s\S]*\nFim\.$/);
+  await assert.rejects(read('Não disponível.'+' Rodapé'.repeat(30)),/decisão integral/);
+});
 import assert from 'node:assert/strict';
 import {research} from '../lib/research.mjs';
 test('pesquisa apenas citações oficiais, sem repetir PDFs ou importar páginas de verificação',async()=>{

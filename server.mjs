@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { createPool, schema } from "./lib/db.mjs";
 import {
   sourceUrl,
+  decisionText,
   fetchOfficial,
   compare,
   TRIBUNAL_URL,
@@ -602,10 +603,14 @@ export async function createApp(db, options = {}) {
         return send(200, {
           sources: (
             await db.query(
-              "SELECT s.id,s.title,s.url,s.provenance,s.created_at, EXISTS(SELECT 1 FROM source_files f WHERE f.source_id=s.id) AS has_file FROM sources s WHERE s.user_id=$1 ORDER BY s.created_at DESC",
+              "SELECT s.id,s.title,s.url,s.provenance,s.created_at,left(s.content,3000) AS excerpt, EXISTS(SELECT 1 FROM source_files f WHERE f.source_id=s.id) AS has_file FROM sources s WHERE s.user_id=$1 ORDER BY s.created_at DESC",
               [user.id],
             )
-          ).rows,
+          ).rows.map(({excerpt,...source}) => {
+            const text = decisionText(source.url,excerpt);
+            const summary = text.split(/sumário\s*\n/i).at(-1).split(/decisão texto parcial/i)[0].trim() || text;
+            return {...source,preview:summary.slice(0,240)+(summary.length>240?"…":"")};
+          }),
         });
       if (path === "/api/sources" && method === "POST") {
         const b = await body(req);
@@ -686,6 +691,16 @@ export async function createApp(db, options = {}) {
         return res.end(file.content);
       }
       const sourceRoute = path.match(/^\/api\/sources\/([a-f0-9-]+)$/);
+      if (sourceRoute && method === "GET") {
+        const {rows:[source]} = await db.query(
+          "SELECT url,content,provenance FROM sources WHERE id=$1 AND user_id=$2",
+          [sourceRoute[1],user.id],
+        );
+        if (!source) fail(404,"Fonte não encontrada.");
+        const content = source.provenance === "Texto recolhido da ligação oficial"
+          ? decisionText(source.url,source.content) : source.content;
+        return send(200,{content});
+      }
       if (sourceRoute && method === "DELETE") {
         await db.query("DELETE FROM sources WHERE id=$1 AND user_id=$2", [
           sourceRoute[1],

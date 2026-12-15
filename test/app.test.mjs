@@ -345,6 +345,13 @@ test("login, isolamento de contas, processos, documentos, fontes e logout", asyn
     },
   });
   assert.equal(source.status, 201);
+  const savedPath = "/api/sources/" + source.data.id;
+  assert.equal((await request(savedPath,{cookie:a})).data.content,
+    "Foi discutida indemnização por despedimento no acórdão.");
+  assert.equal((await request(savedPath,{cookie:b})).status,404);
+  const saved = (await request("/api/sources",{cookie:a})).data.sources[0];
+  assert.match(saved.preview,/indemnização/);
+  assert.equal(saved.content,undefined);
   assert.equal(
     (await request("/api/sources", { cookie: b })).data.sources.length,
     0,

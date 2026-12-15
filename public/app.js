@@ -395,7 +395,11 @@ function library() {
       "Construa a base de referências para os seus processos.",
       `<button data-action="new-source">${icon("plus")} &nbsp; Importar fonte</button>`,
     ) +
-    `<section class="card"><div class="card-body"><h2>Importar pelo navegador</h2><p>Faça a verificação humana no portal e seleccione vários acórdãos. A extensão envia os PDFs para a sua biblioteca, mantendo os cookies no navegador.</p><div class="actions"><button data-action="browser-import">Ligar extensão e importar em lote</button><button class="secondary" data-action="refresh-library">Actualizar biblioteca</button></div></div></section><div class="notice">A comparação utiliza apenas as fontes que importar. Os portais podem bloquear consultas automáticas; nesse caso, abra o documento oficial e importe o texto com a respectiva ligação.</div><div class="dashboard-grid"><section class="card"><header class="card-head"><h2>Referências importadas</h2><span class="badge">${sources.length} fontes</span></header>${sources.length ? sources.map((s) => `<article class="source-item"><h3>${esc(s.title)}</h3><a class="source-url" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a><p class="muted"><small>${esc(s.provenance)}</small></p><div class="actions"><small>Importado em ${date(s.created_at)}</small>${s.has_file ? `<a href="/api/sources/${s.id}/file">Descarregar PDF original</a>` : ""}<button class="ghost" data-delete-source="${s.id}">Remover</button></div></article>`).join("") : empty("Uma biblioteca com origem identificada", "Importe uma decisão ou diploma de um dos portais para começar a comparar.", `<button class="secondary" data-action="new-source">Importar primeira fonte</button>`, "book")}</section><section class="card"><header class="card-head"><h2>Portais oficiais</h2></header><div class="card-body">${officialLinks()}</div></section></div>`
+    `<section class="card"><div class="card-body"><h2>Importar pelo navegador</h2><p>Faça a verificação humana no portal e seleccione vários acórdãos. A extensão envia os PDFs para a sua biblioteca, mantendo os cookies no navegador.</p><div class="actions"><button data-action="browser-import">Ligar extensão e importar em lote</button><button class="secondary" data-action="refresh-library">Actualizar biblioteca</button></div></div></section><div class="notice">A comparação utiliza apenas as fontes que importar. Os portais podem bloquear consultas automáticas; nesse caso, abra o documento oficial e importe o texto com a respectiva ligação.</div><div class="dashboard-grid"><section class="card"><header class="card-head"><h2>Fontes importadas</h2><span class="badge">${sources.length} fontes</span></header>${sources.length ? sources.map((s) => `<article class="source-item"><h3>${esc(s.title)}</h3>
+      <p class="source-preview">${esc(s.preview)}</p>
+      <button data-read-source="${s.id}" aria-expanded="false">Ler conteúdo</button>
+      <div class="notes source-text" hidden aria-live="polite"></div>
+      <p class="muted"><small>${esc(s.provenance)}</small></p><div class="actions"><small>Importado em ${date(s.created_at)}</small>${s.has_file ? `<a href="/api/sources/${s.id}/file">Descarregar PDF original</a>` : ""}<button class="ghost" data-delete-source="${s.id}">Remover</button></div></article>`).join("") : empty("Uma biblioteca com origem identificada", "Importe uma decisão ou diploma de um dos portais para começar a comparar.", `<button class="secondary" data-action="new-source">Importar primeira fonte</button>`, "book")}</section><section class="card"><header class="card-head"><h2>Portais oficiais</h2></header><div class="card-body">${officialLinks()}</div></section></div>`
   );
 }
 function browserImportDialog() {
@@ -483,7 +487,7 @@ async function searchWeb(event){
       ${active!==query?`<p>Pesquisa aproximada de «${esc(query)}».</p>`:''}
       ${notice?`<p>${esc(notice)}</p>`:''}
       ${aiConfig.enabled && links.length?'<small>«Ler com IA» envia o texto da fonte à OpenAI e pode gerar custos.</small>':''}
-      ${links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.description||link.url)}</p><div class="actions">${aiConfig.enabled?`<button class="secondary" data-preview="${index}">Ler com IA</button>`:''}<button data-import="${index}">Importar fonte</button></div></article>`).join('')}
+      ${links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.description||link.url)}</p><div class="actions">${aiConfig.enabled?`<button class="secondary" data-preview="${index}">Ler com IA</button>`:''}<button data-import="${index}">Importar conteúdo</button></div></article>`).join('')}
       <div class="actions">${page>1?'<button class="secondary" data-dir="-1">Anterior</button>':''}${total>page*5?'<button class="secondary" data-dir="1">Seguinte</button>':''}</div>
       ${links.length?'':'<p>Experimente outros termos ou consulte o portal directamente.</p>'}`;
       out.querySelectorAll('[data-term]').forEach(b=>b.onclick=()=>showPage(1,groups[b.dataset.term].term));
@@ -701,6 +705,30 @@ function bind() {
         }
       }),
   );
+  app.querySelectorAll("[data-read-source]").forEach(button => {
+    const body = button.nextElementSibling;
+    const preview = button.previousElementSibling;
+    button.onclick = async () => {
+      if (body.hidden && !body.textContent) {
+        button.disabled = true;
+        button.textContent = "A abrir…";
+        try {
+          const {content} = await api(`/sources/${button.dataset.readSource}`);
+          body.textContent = content;
+        } catch (error) {
+          toast(error.message);
+          button.textContent = "Ler conteúdo";
+          return;
+        } finally {
+          button.disabled = false;
+        }
+      }
+      body.hidden = !body.hidden;
+      preview.hidden = !body.hidden;
+      button.setAttribute("aria-expanded", String(!body.hidden));
+      button.textContent = body.hidden ? "Ler conteúdo" : "Fechar leitura";
+    };
+  });
   app.querySelectorAll("[data-delete-source]").forEach(
     (b) =>
       (b.onclick = async () => {
