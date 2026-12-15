@@ -452,28 +452,37 @@ function browserImportDialog() {
 }
 function researchPanel(){
   return `<section class="card"><header class="card-head"><h2>Pesquisar acórdãos de Moçambique</h2><a href="https://juris.ts.gov.mz/" target="_blank" rel="noopener noreferrer">Abrir JURIS</a></header>
-  <div class="card-body"><form id="research"><label>Assunto ou referência pública<input name="query" required maxlength="200" placeholder="Ex. despedimento sem justa causa ou 35/22-L"></label>
-  <p class="muted">Pesquisa na Internet em fontes do Tribunal Supremo, incluindo PDFs indexados. Só os termos escritos aqui são enviados à OpenAI. Evite dados confidenciais.</p>
-  ${aiConfig.enabled?'<button>Pesquisar na Internet</button>':'<p class="notice">Configure a chave OpenAI no Render para pesquisar dentro da Lex. Pode abrir o JURIS directamente.</p>'}
-  </form><div id="research-results" aria-live="polite"></div></div></section>`;
+  <div class="card-body"><form id="research"><label>Assunto ou referência pública<input name="query" required maxlength="200" placeholder="Ex. despedimento ou recurso"></label>
+  <p class="muted">A Lex consulta directamente o JURIS. Envia apenas os termos introduzidos aqui. Evite dados confidenciais.</p>
+  ${aiConfig.enabled?'<label class="consent"><input name="fallback" type="checkbox" checked> Se o JURIS falhar ou não encontrar resultados, pesquisar também na Internet com a OpenAI (pode ter custos).</label>':''}
+  <button>Pesquisar no JURIS</button></form><div id="research-results" aria-live="polite"></div></div></section>`;
 }
 async function searchWeb(event){
   event.preventDefault();
   const form=event.currentTarget,button=form.querySelector('button'),out=form.nextElementSibling;
-  if(!button||button.disabled)return;
-  button.disabled=true;
-  out.textContent='A pesquisar referências nos repositórios públicos…';
-  try{
-    const {links}=await api('/tribunal/search',{method:'POST',body:{query:form.elements.query.value}});
-    out.innerHTML=links.length?`<p class="notice section-gap">Referências encontradas na Internet. Confirme o documento original antes de o importar. O portal pode pedir verificação humana.</p>`+links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.url)}</p><div class="actions"><button class="secondary" data-preview="${index}">Ler com IA</button><button data-import="${index}">Importar fonte</button></div></article>`).join(''):'Não foram encontradas referências oficiais para estes termos. Tente outra expressão ou abra o JURIS.';
-    out.querySelectorAll('[data-import]').forEach(b=>b.onclick=()=>sourceDialog(links[b.dataset.import]));
-    out.querySelectorAll('[data-preview]').forEach(b=>b.onclick=()=>{
-      const reader=document.querySelector('#tribunal-form');
-      reader.elements.url.value=links[b.dataset.preview].url;
-      reader.scrollIntoView({block:'start'});
-      reader.requestSubmit();
-    });
-  }catch(error){out.textContent=error.message;}finally{button.disabled=false;}
+  const query=form.elements.query.value.trim(),fallback=!!form.elements.fallback?.checked;
+  async function showPage(page){
+    if(button.disabled)return;
+    button.disabled=true;
+    out.textContent='A consultar o JURIS… A pesquisa pode demorar alguns segundos.';
+    try{
+      const {links,source,total,notice}=await api('/tribunal/search',{method:'POST',body:{query,page,fallback}});
+      out.innerHTML=`<h3 class="section-gap">${esc(source)} · ${esc(query)} ${total?'· '+total+' resultados':''}</h3>
+      ${notice?`<p>${esc(notice)}</p>`:''}
+      ${links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.description||link.url)}</p><div class="actions">${aiConfig.enabled?`<button class="secondary" data-preview="${index}">Ler com IA</button>`:''}<button data-import="${index}">Importar fonte</button></div></article>`).join('')}
+      <div class="actions">${page>1?'<button class="secondary" data-dir="-1">Anterior</button>':''}${total>page*5?'<button class="secondary" data-dir="1">Seguinte</button>':''}</div>
+      ${links.length?'':'<p>Experimente outros termos ou consulte o portal directamente.</p>'}`;
+      out.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>showPage(page+Number(b.dataset.dir)));
+      out.querySelectorAll('[data-import]').forEach(b=>b.onclick=()=>sourceDialog(links[b.dataset.import]));
+      out.querySelectorAll('[data-preview]').forEach(b=>b.onclick=()=>{
+        const reader=document.querySelector('#tribunal-form');
+        reader.elements.url.value=links[b.dataset.preview].url;
+        reader.scrollIntoView({block:'start'});
+        reader.requestSubmit();
+      });
+    }catch(error){out.textContent=error.message;}finally{button.disabled=false;}
+  }
+  await showPage(1);
 }
 function tribunalReader() {
   return `<section class="card"><header class="card-head"><h2>Acórdãos do Tribunal Supremo · Leitura com IA</h2>${icon("book")}</header><div class="card-body"><p>Leia a <a href="${esc(aiConfig.tribunalUrl)}" target="_blank" rel="noopener noreferrer">página de acórdãos</a> e escolha as decisões que pretende consultar. Cada leitura abre apenas a ligação seleccionada.</p>${!aiConfig.enabled ? '<div class="notice">A IA está por configurar. No Render, adicione OPENAI_API_KEY ao Environment do serviço. A chave fica apenas no servidor.</div>' : ""}<form id="tribunal-form"><label>Página ou PDF oficial<input name="url" type="url" required value="${esc(aiConfig.tribunalUrl)}"></label><button type="submit" ${aiConfig.enabled ? "" : "disabled"}>Ler fonte com OpenAI</button><p><small>Envia apenas o texto desta fonte pública à OpenAI. Pode gerar custos de API. Não envia processos nesta leitura.</small></p></form></div><div id="tribunal-result" aria-live="polite"></div></section>`;

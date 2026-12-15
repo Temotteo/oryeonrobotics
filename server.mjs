@@ -18,7 +18,7 @@ import {
 } from "./lib/legal.mjs";
 import { extractText } from "./lib/extract.mjs";
 import { analyseWithAI, aiConfiguration } from "./lib/ai.mjs";
-import { research } from "./lib/research.mjs";
+import { research, searchJuris } from "./lib/research.mjs";
 import {
   issueImportSession,
   importToken,
@@ -319,8 +319,21 @@ export async function createApp(db, options = {}) {
         });
       }
       if(path==="/api/tribunal/search" && method==="POST"){
-        const query=field((await body(req)).query,"assunto ou referência",200);
-        return send(200,await useAI(user.id,()=>research(query,aiConfig)));
+        const b=await body(req);
+        const query=field(b.query,"assunto ou referência",200);
+        const page=b.page??1;
+        if(!Number.isInteger(page)||page<1||page>10000)fail(400,"Página inválida.");
+        let notice;
+        try {
+          const direct=await searchJuris(query,page,options.jurisFetch);
+          if(direct.links.length)return send(200,{...direct,page,source:"JURIS"});
+          notice="O JURIS não devolveu resultados para esta pesquisa.";
+        }catch{notice="O JURIS não respondeu ou não permitiu concluir a consulta.";}
+        if(page===1 && b.fallback===true && aiConfiguration(aiConfig).apiKey){
+          const web=await useAI(user.id,()=>research(query,aiConfig));
+          return send(200,{...web,notice,source:"Pesquisa web",page:1});
+        }
+        return send(200,{links:[],notice,page,source:"JURIS"});
       }
       if (path === "/api/tribunal/read" && method === "POST") {
         const b = await body(req);
