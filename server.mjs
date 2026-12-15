@@ -368,16 +368,18 @@ export async function createApp(db, options = {}) {
         return send(200, {
           cases: (
             await db.query(
-              "SELECT c.*, (SELECT COUNT(*)::integer FROM documents d WHERE d.case_id=c.id) AS document_count FROM cases c WHERE user_id=$1 ORDER BY created_at DESC",
+              "SELECT c.*, (SELECT COUNT(*)::integer FROM documents d WHERE d.case_id=c.id) AS document_count, COALESCE((SELECT json_agg(a) FROM case_activity a WHERE a.case_id=c.id AND NOT done AND kind IN ('Tarefa','Prazo','Audiência')), '[]') AS pending FROM cases c WHERE user_id=$1 ORDER BY created_at DESC",
               [user.id],
             )
           ).rows,
         });
       const caseRoute = path.match(
-        /^\/api\/cases\/([a-f0-9-]+)(?:\/(documents|analysis))?$/,
+        /^\/api\/cases\/([a-f0-9-]+)(?:\/(documents|analysis|activity))?(?:\/([a-f0-9-]+))?$/,
       );
       let current;
       if (caseRoute) {
+        if (caseRoute[3] && caseRoute[2] !== "activity")
+          fail(404, "Recurso não encontrado.");
         current = (
           await db.query("SELECT * FROM cases WHERE id=$1 AND user_id=$2", [
             caseRoute[1],
@@ -385,6 +387,71 @@ export async function createApp(db, options = {}) {
           ])
         ).rows[0];
         if (!current) fail(404, "Processo não encontrado.");
+      }
+      if (caseRoute?.[2] === "activity") {
+        const id = caseRoute[3];
+        if (id && method === "DELETE") {
+          const removed = await db.query(
+            "DELETE FROM case_activity WHERE id=$1 AND case_id=$2 RETURNING id",
+            [id, current.id],
+          );
+          if (!removed.rows.length) fail(404, "Registo não encontrado.");
+          return send(200, { ok: true });
+        }
+        if (id && method === "PATCH") {
+          const { done } = await body(req);
+          if (typeof done !== "boolean") fail(400, "Estado inválido.");
+          const updated = await db.query(
+            "UPDATE case_activity SET done=$3 WHERE id=$1 AND case_id=$2 AND kind IN ('Tarefa','Prazo','Audiência') RETURNING id",
+            [id, current.id, done],
+          );
+          if (!updated.rows.length) fail(404, "Compromisso não encontrado.");
+          return send(200, { ok: true });
+        }
+        if (method !== (id ? "PUT" : "POST"))
+          fail(405, "Método não permitido.");
+        const b = await body(req);
+        const { kind, day, clock = "" } = b;
+        if (!["Tarefa", "Prazo", "Audiência", "Nota", "Horas"].includes(kind))
+          fail(400, "Tipo inválido.");
+        if (
+          typeof day !== "string" ||
+          !/^[1-9]\d{3}-\d\d-\d\d$/.test(day) ||
+          !Number.isFinite(Date.parse(day)) ||
+          new Date(day).toISOString().slice(0, 10) !== day
+        )
+          fail(400, "Verifique a data.");
+        if (
+          typeof clock !== "string" ||
+          (clock && !/^([01]\d|2[0-3]):[0-5]\d$/.test(clock)) ||
+          (kind === "Audiência" && !clock)
+        )
+          fail(400, "Indique uma hora válida.");
+        const minutes = kind === "Horas" ? b.minutes : 0;
+        if (
+          kind === "Horas" &&
+          (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+        )
+          fail(400, "Indique entre 1 e 1440 minutos.");
+        const values = [
+          id || randomUUID(),
+          current.id,
+          kind,
+          field(b.title, "assunto"),
+          field(b.details ?? "", "descrição", 5000, false),
+          day,
+          clock,
+          !["Horas", "Nota"].includes(kind) && b.urgent === true,
+          minutes,
+        ];
+        const saved = await db.query(
+          id
+            ? "UPDATE case_activity SET title=$4,details=$5,day=$6,clock=$7,urgent=$8,minutes=$9 WHERE id=$1 AND case_id=$2 AND kind=$3 RETURNING id"
+            : "INSERT INTO case_activity(id,case_id,kind,title,details,day,clock,urgent,minutes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+          values,
+        );
+        if (!saved.rows.length) fail(404, "Registo não encontrado.");
+        return send(id ? 200 : 201, saved.rows[0]);
       }
       if (
         (path === "/api/cases" && method === "POST") ||
@@ -434,6 +501,12 @@ export async function createApp(db, options = {}) {
       if (caseRoute && !caseRoute[2] && method === "GET")
         return send(200, {
           case: current,
+          activities: (
+            await db.query(
+              "SELECT a.*,to_char(day,'YYYY-MM-DD') AS day_iso FROM case_activity a WHERE case_id=$1 ORDER BY day DESC,clock DESC,created_at DESC",
+              [current.id],
+            )
+          ).rows,
           documents: (
             await db.query(
               "SELECT id,name,extracted_text,extraction_status,created_at FROM documents WHERE case_id=$1 ORDER BY created_at DESC",

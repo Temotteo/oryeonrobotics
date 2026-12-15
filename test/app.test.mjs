@@ -197,6 +197,81 @@ test("login, isolamento de contas, processos, documentos, fontes e logout", asyn
   });
   assert.equal(created.status, 201);
   const id = created.data.id;
+  const activity = "/api/cases/" + id + "/activity";
+  const hearing = {
+    kind: "Audiência",
+    title: "Depoimento",
+    day: "2027-01-21",
+    clock: "10:30",
+    urgent: true,
+  };
+  const post = (data) => request(activity, { method: "POST", cookie: a, data });
+  assert.equal((await post({ ...hearing, clock: "" })).status, 400);
+  assert.equal((await post({ ...hearing, day: "2027-02-29" })).status, 400);
+  assert.equal(
+    (await post({ ...hearing, kind: "Horas", minutes: -5 })).status,
+    400,
+  );
+  const event = await post(hearing);
+  assert.equal(event.status, 201);
+  const item = activity + "/" + event.data.id;
+  for (const method of ["PATCH", "PUT", "DELETE"]) {
+    assert.equal(
+      (
+        await request(item, {
+          method,
+          cookie: b,
+          data: { ...hearing, done: true },
+        })
+      ).status,
+      404,
+    );
+  }
+  assert.equal(
+    (
+      await request(item, {
+        method: "PUT",
+        cookie: a,
+        data: { ...hearing, clock: "11:15" },
+      })
+    ).status,
+    200,
+  );
+  for (const kind of ["Tarefa", "Prazo", "Nota", "Horas"]) {
+    assert.equal(
+      (await post({ kind, title: "Interno", day: hearing.day, minutes: 80 }))
+        .status,
+      201,
+    );
+  }
+  const pending = async () =>
+    (await request("/api/cases", { cookie: a })).data.cases[0].pending;
+  assert.equal((await pending()).length, 3);
+  assert.equal(
+    (await pending()).find((x) => x.kind === "Audiência").clock,
+    "11:15",
+  );
+  for (const done of [true, false]) {
+    assert.equal(
+      (await request(item, { method: "PATCH", cookie: a, data: { done } }))
+        .status,
+      200,
+    );
+    assert.equal((await pending()).length, done ? 2 : 3);
+  }
+  const history = (await request("/api/cases/" + id, { cookie: a })).data
+    .activities;
+  assert.equal(history.length, 5);
+  assert.equal(
+    history.reduce((total, x) => total + x.minutes, 0),
+    80,
+  );
+  assert.equal(history[0].day_iso, hearing.day);
+  assert.equal(
+    (await request(item, { method: "DELETE", cookie: a })).status,
+    200,
+  );
+  assert.equal((await pending()).length, 2);
   assert.equal((await request("/api/cases/" + id, { cookie: b })).status, 404);
   assert.equal(
     (

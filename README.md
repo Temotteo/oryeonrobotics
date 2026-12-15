@@ -4,6 +4,10 @@ Aplicação em português para gestão de processos e documentos de advogados em
 
 ## Funcionalidades
 
+Em **Processos → abrir processo → Acompanhamento**, adicione tarefas, prazos, audiências com hora e local, notas internas e tempo de trabalho em minutos. Pode editar, concluir e reabrir compromissos. Consulte o histórico e o total de horas na mesma ficha. Os registos de acompanhamento ficam fora dos pedidos à OpenAI e são eliminados com o processo.
+
+A **Agenda** reúne os prazos principais dos processos activos e os compromissos adicionais em aberto, mesmo quando o processo foi arquivado. Filtre por tipo, urgência, dia actual ou atraso. O horário de referência é o de Maputo. O atraso é assinalado a partir do dia seguinte. As datas são introduzidas manualmente e os avisos aparecem dentro da aplicação.
+
 - Conta por convite, login, logout e sessão de 24 horas. Palavras-passe com scrypt e salt aleatório; tokens guardados por hash, cookies HttpOnly e Secure em produção.
 - Isolamento por utilizador em todos os processos, documentos e fontes. Não existe partilha de escritório nesta versão.
 - Criar, editar, pesquisar, filtrar, arquivar e eliminar processos; clientes, referência, tribunal, área, notas e prazo manual.

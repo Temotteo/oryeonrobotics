@@ -1,3 +1,37 @@
+.work-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.work-row > div:first-child {
+  flex: 1 1 270px;
+  min-width: 0;
+}
+.work-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+.work-row h3 {
+  margin: 9px 0 3px;
+}
+.late {
+  color: var(--red);
+}
+#history summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#work .card-head {
+  flex-wrap: wrap;
+}
 :root {
   font-family:
     Inter,

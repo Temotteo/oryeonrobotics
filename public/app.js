@@ -176,7 +176,7 @@ function deadlineRows(items) {
     ? items
         .map(
           (c) =>
-            `<div class="deadline ${String(c.deadline).slice(0, 10) < today() ? "overdue" : ""}"><div class="date-box"><b>${String(c.deadline).slice(8, 10)}</b>${new Date(String(c.deadline).slice(0, 10) + "T12:00:00").toLocaleDateString("pt-MZ", { month: "short" })}</div><div><button class="row-link" data-case="${c.id}">${esc(c.title)}</button><br><small>${esc(c.client)} · ${String(c.deadline).slice(0, 10) < today() ? "Prazo ultrapassado" : date(c.deadline)}</small></div></div>`,
+            `<div class="deadline ${String(c.deadline).slice(0, 10) < today() ? "overdue" : ""}"><div class="date-box"><b>${String(c.deadline).slice(8, 10)}</b>${new Date(String(c.deadline).slice(0, 10) + "T12:00:00").toLocaleDateString("pt-MZ", { month: "short" })}</div><div><button class="row-link" data-case="${c.id}">${esc(c.title)}</button><br><small>${c.kind} ${c.clock} ${c.urgent ? "· Urgente" : ""} · ${esc(c.client)} · ${String(c.deadline).slice(0, 10) < today() ? "Em atraso" : date(c.deadline)}</small></div></div>`,
         )
         .join("")
     : empty(
@@ -186,17 +186,140 @@ function deadlineRows(items) {
         "calendar",
       );
 }
-const upcoming = () =>
-  cases
-    .filter((c) => c.deadline && active(c))
-    .sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)));
+function upcoming() {
+  return cases
+    .flatMap((c) => [
+      ...(c.deadline && active(c) ? [{ ...c, kind: "Prazo", clock: "" }] : []),
+      ...(c.pending || []).map((a) => ({
+        id: c.id,
+        title: a.title,
+        client: c.title + " · " + c.client + " · " + c.status,
+        deadline: a.day,
+        clock: a.clock,
+        kind: a.kind,
+        urgent: a.urgent,
+      })),
+    ])
+    .sort(
+      (a, b) =>
+        a.deadline.slice(0, 10).localeCompare(b.deadline.slice(0, 10)) ||
+        Number(!!b.urgent) - Number(!!a.urgent) ||
+        a.clock.localeCompare(b.clock),
+    );
+}
+function activityPanel() {
+  const entries = current.activities;
+  const planned = (a) => !["Nota", "Horas"].includes(a.kind);
+  const pending = entries
+    .filter((a) => planned(a) && !a.done)
+    .sort(
+      (a, b) =>
+        a.day_iso.localeCompare(b.day_iso) || a.clock.localeCompare(b.clock),
+    );
+  const history = entries.filter((a) => !planned(a) || a.done);
+  const minutes = entries.reduce((sum, a) => sum + a.minutes, 0);
+  function row(a) {
+    const late = planned(a) && !a.done && a.day_iso < today();
+    return `<article class="work-row"><div><div class="work-meta"><span class="badge ${a.done ? "gray" : a.urgent ? "amber" : ""}">${a.kind}${a.done ? " · Concluído" : ""}</span>
+    <small>${date(a.day_iso)} ${a.clock} ${a.minutes ? a.minutes + " min" : ""}</small>
+    ${late ? '<strong class="late">Em atraso</strong>' : ""}${a.urgent && !a.done ? '<strong class="late">Urgente</strong>' : ""}</div>
+    <h3>${esc(a.title)}</h3>${a.details ? `<div class="notes">${esc(a.details)}</div>` : ""}</div>
+    <div class="actions">${planned(a) ? `<button class="secondary" data-work="toggle" data-id="${a.id}">${a.done ? "Reabrir" : "Concluir"}</button>` : ""}
+    <button class="ghost" data-work="edit" data-id="${a.id}">Editar</button><button class="ghost" data-work="delete" data-id="${a.id}">Eliminar</button></div></article>`;
+  }
+  return `<section class="card" id="work"><header class="card-head"><h2>Acompanhamento</h2><span class="badge">${pending.length} em aberto · ${Math.floor(minutes / 60)} h ${minutes % 60} min registados</span></header>
+  <div class="card-body"><div class="actions">${["Tarefa", "Prazo", "Audiência", "Nota", "Horas"].map((kind, i) => `<button class="${i ? "secondary" : ""}" data-new-work="${kind}">+ ${kind}</button>`).join("")}</div>
+  ${pending.map(row).join("") || '<p class="muted section-gap">Sem tarefas ou compromissos adicionais em aberto.</p>'}
+  <details class="section-gap" id="history"><summary>Histórico, notas e horas (${history.length})</summary>${history.map(row).join("") || "<p>Ainda não há registos.</p>"}</details></div></section>`;
+}
+async function reloadWork(id, showHistory) {
+  const [detailData, list] = await Promise.all([
+    api("/cases/" + id),
+    api("/cases"),
+  ]);
+  if (view !== "detail" || current.case.id !== id) return;
+  cases = list.cases;
+  current = detailData;
+  document.querySelector("#work").outerHTML = activityPanel();
+  document.querySelector("#history").open = showHistory;
+  bindWork();
+}
+function editWork(kind, item = {}) {
+  const id = current.case.id;
+  const planned = !["Nota", "Horas"].includes(kind);
+  openDialog(
+    (item.id ? "Editar · " : "Adicionar · ") + kind,
+    `<label>${kind === "Horas" ? "Trabalho realizado" : "Assunto"}<input name="title" maxlength="200" required value="${esc(item.title)}"></label>
+  <div class="form-row"><label>Data<input name="day" type="date" required value="${item.day_iso || today()}"></label>
+  ${kind === "Horas" ? `<label>Duração em minutos<input name="minutes" type="number" min="1" max="1440" required value="${item.minutes || 30}"></label>` : `<label>Hora de Maputo ${kind === "Audiência" ? "" : "(opcional)"}<input name="clock" type="time" ${kind === "Audiência" ? "required" : ""} value="${item.clock || ""}"></label>`}</div>
+  <label>${kind === "Audiência" ? "Local, sala e preparação" : "Descrição"}<textarea name="details" maxlength="5000">${esc(item.details)}</textarea></label>
+  ${planned ? `<label class="consent"><input type="checkbox" name="urgent" ${item.urgent ? "checked" : ""}> Urgente</label>` : ""}<small>Registo interno. Este conteúdo fica fora da análise com IA.</small>`,
+    async (data) => {
+      await api("/cases/" + id + "/activity" + (item.id ? "/" + item.id : ""), {
+        method: item.id ? "PUT" : "POST",
+        body: {
+          ...data,
+          kind,
+          minutes: Number(data.minutes || 0),
+          urgent: data.urgent === "on",
+        },
+      });
+      await reloadWork(id, !planned || item.done);
+      toast("Registo guardado.");
+    },
+  );
+}
+function bindWork() {
+  const panel = document.querySelector("#work");
+  if (!panel) return;
+  panel.onclick = async (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.newWork) return editWork(button.dataset.newWork);
+    const item = current.activities.find((a) => a.id === button.dataset.id);
+    if (!item) return;
+    const action = button.dataset.work,
+      id = current.case.id;
+    if (action === "edit") return editWork(item.kind, item);
+    if (
+      action === "delete" &&
+      !confirm("Eliminar este registo de forma permanente?")
+    )
+      return;
+    button.disabled = true;
+    try {
+      await api(
+        "/cases/" + id + "/activity/" + item.id,
+        action === "delete"
+          ? { method: "DELETE" }
+          : { method: "PATCH", body: { done: !item.done } },
+      );
+      await reloadWork(
+        id,
+        document.querySelector("#history")?.open ||
+          (action === "toggle" && !item.done),
+      );
+      toast(
+        action === "delete"
+          ? "Registo eliminado."
+          : item.done
+            ? "Compromisso reaberto."
+            : "Compromisso concluído.",
+      );
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
 function dashboard() {
   const soon = upcoming().filter((c) => {
     const days =
       (new Date(String(c.deadline).slice(0, 10) + "T12:00:00Z") -
         new Date(today() + "T12:00:00Z")) /
       86400000;
-    return days >= 0 && days <= 7;
+    return days >= 0 && days < 7;
   });
   return (
     head(
@@ -217,7 +340,7 @@ function dashboard() {
         "Organizados por processo",
         "file",
       ],
-      ["Próximos 7 dias", soon.length, "Prazos a acompanhar", "clock"],
+      ["Próximos 7 dias", soon.length, "Compromissos e prazos", "clock"],
       [
         "Fontes na biblioteca",
         sources.length,
@@ -231,7 +354,7 @@ function dashboard() {
       )
       .join(
         "",
-      )}</section><div class="dashboard-grid"><div><section class="card"><header class="card-head"><h2>Processos recentes</h2><button class="ghost" data-nav="cases">Ver todos</button></header>${rows(cases.slice(0, 5))}</section><section class="card"><header class="card-head"><h2>Prazos a acompanhar</h2><button class="ghost" data-nav="deadlines">Abrir agenda</button></header><div class="card-body">${deadlineRows(upcoming().slice(0, 3))}</div></section></div><aside class="dashboard-side"><section class="research-card"><div class="eyebrow">PESQUISA JURÍDICA</div><h2>Encontre o contexto<br>para o seu caso.</h2><p>Compare documentos e correspondência com legislação e decisões da sua biblioteca.</p><button data-nav="sources">Explorar biblioteca</button></section><section class="card section-gap"><header class="card-head"><h2>Fontes de referência</h2></header><div class="card-body">${officialLinks()}</div></section></aside></div>`
+      )}</section><div class="dashboard-grid"><div><section class="card"><header class="card-head"><h2>Processos recentes</h2><button class="ghost" data-nav="cases">Ver todos</button></header>${rows(cases.slice(0, 5))}</section><section class="card"><header class="card-head"><h2>Compromissos e prazos</h2><button class="ghost" data-nav="deadlines">Abrir agenda</button></header><div class="card-body">${deadlineRows(upcoming().slice(0, 3))}</div></section></div><aside class="dashboard-side"><section class="research-card"><div class="eyebrow">PESQUISA JURÍDICA</div><h2>Encontre o contexto<br>para o seu caso.</h2><p>Compare documentos e correspondência com legislação e decisões da sua biblioteca.</p><button data-nav="sources">Explorar biblioteca</button></section><section class="card section-gap"><header class="card-head"><h2>Fontes de referência</h2></header><div class="card-body">${officialLinks()}</div></section></aside></div>`
   );
 }
 function officialLinks() {
@@ -260,9 +383,9 @@ function agenda() {
   return (
     head(
       "Agenda de processos",
-      "Prazos registados manualmente. Confirme as datas nos documentos judiciais.",
+      "Horário de Maputo. Abra o processo para gerir os compromissos e confirmar os prazos.",
     ) +
-    `<section class="card"><header class="card-head"><h2>Prazos em aberto</h2><span class="badge">${upcoming().length} registados</span></header><div class="card-body">${deadlineRows(upcoming())}</div></section>`
+    `<div class="toolbar"><select id="work-filter" aria-label="Filtrar agenda"><option value="">Todos os compromissos</option><option>Em atraso</option><option>Hoje</option><option>Urgentes</option><option>Tarefa</option><option>Prazo</option><option>Audiência</option></select></div><section class="card"><header class="card-head"><h2>Compromissos em aberto</h2><span class="badge" id="work-count">${upcoming().length}</span></header><div class="card-body" id="work-list">${deadlineRows(upcoming())}</div></section>`
   );
 }
 function library() {
@@ -386,7 +509,7 @@ function detail() {
       `${esc(c.reference || "Sem referência")} · ${esc(c.client)}`,
       `<div class="actions"><button class="secondary" data-action="edit-case">Editar processo</button><button class="danger" data-action="delete-case">Eliminar</button></div>`,
     ) +
-    `<div class="detail-grid"><div><section class="card"><header class="card-head"><h2>Dados do processo</h2>${badge(c.status)}</header><div class="card-body"><div class="meta-grid">${[
+    `${activityPanel()}<div class="detail-grid"><div><section class="card"><header class="card-head"><h2>Dados do processo</h2>${badge(c.status)}</header><div class="card-body"><div class="meta-grid">${[
       ["Cliente", c.client],
       ["Área jurídica", c.area],
       ["Tribunal", c.court || "Não indicado"],
@@ -460,6 +583,32 @@ async function openCase(id) {
   window.scrollTo(0, 0);
 }
 function bind() {
+  bindWork();
+  const filterAgenda = document.querySelector("#work-filter");
+  if (filterAgenda)
+    filterAgenda.onchange = () => {
+      const value = filterAgenda.value;
+      const rows = upcoming().filter(
+        (c) =>
+          !value ||
+          value === c.kind ||
+          (value === "Em atraso" && c.deadline.slice(0, 10) < today()) ||
+          (value === "Hoje" && c.deadline.slice(0, 10) === today()) ||
+          (value === "Urgentes" && c.urgent),
+      );
+      document.querySelector("#work-count").textContent = rows.length;
+      const list = document.querySelector("#work-list");
+      list.innerHTML = rows.length
+        ? deadlineRows(rows)
+        : "<p>Sem compromissos para este filtro.</p>";
+      list
+        .querySelectorAll("[data-case]")
+        .forEach(
+          (b) =>
+            (b.onclick = () =>
+              openCase(b.dataset.case).catch((e) => toast(e.message))),
+        );
+    };
   const tribunalForm = document.querySelector("#tribunal-form");
   if (tribunalForm)
     tribunalForm.onsubmit = (e) => {
