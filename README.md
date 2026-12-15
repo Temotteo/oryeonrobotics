@@ -52,7 +52,7 @@ A pesquisa de acórdãos consulta directamente o formulário público do [JURIS]
 1. Crie uma chave no projecto pretendido da OpenAI: https://platform.openai.com/api-keys.
 2. Em **Render → lex-advogados → Environment**, adicione `OPENAI_API_KEY` como variável secreta e guarde com novo deploy. Nunca coloque a chave no GitHub ou no navegador.
 3. `OPENAI_MODEL` usa `gpt-4.1-mini` por defeito e pode ser alterado para outro modelo com Responses API e Structured Outputs. Configure limites de despesa no projecto OpenAI; as chamadas podem gerar custos.
-4. Na **Biblioteca jurídica**, pesquise no JURIS e escolha **Ler com IA** junto ao resultado. Para usar o documento na análise de processos, importe-o na biblioteca.
+4. Na **Biblioteca jurídica**, pesquise no JURIS e escolha **Importar conteúdo** junto ao resultado. Depois de guardar a fonte, pode consultar o texto na biblioteca e utilizá-lo na análise de processos.
 5. Num processo, escolha **Análise com OpenAI** e confirme o envio dos textos. Sem a chave, a opção aparece indisponível; a aplicação e a comparação local continuam a funcionar.
 
 O servidor obtém o HTML/PDF antes de chamar a API: a IA recebe texto efectivo, não apenas uma URL. Se o portal bloquear o acesso, não se faz a chamada à OpenAI. Importe manualmente o PDF ou texto na biblioteca e analise-o através do processo. Os pedidos usam `store:false`, mas isso não é uma garantia de retenção zero por parte do fornecedor; aplique as definições e políticas do projecto OpenAI adequadas aos documentos tratados.

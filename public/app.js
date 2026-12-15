@@ -460,7 +460,7 @@ function researchPanel(){
   <p class="muted">A Lex pesquisa no JURIS os termos indicados e até duas variantes relacionadas. Evite dados confidenciais.</p>
   <label class="consent"><input name="exact" type="checkbox"> Pesquisar apenas os termos introduzidos</label>
   ${aiConfig.enabled?'<label class="consent"><input name="fallback" type="checkbox" checked> Se o JURIS falhar ou não encontrar resultados, pesquisar também na Internet com a OpenAI (pode ter custos).</label>':''}
-  <button>Pesquisar no JURIS</button></form><div id="research-results" aria-live="polite"></div><div id="tribunal-result" aria-live="polite" hidden></div></div></section>`;
+  <button>Pesquisar no JURIS</button></form><div id="research-results" aria-live="polite"></div></div></section>`;
 }
 async function searchWeb(event){
   event.preventDefault();
@@ -491,9 +491,6 @@ async function searchWeb(event){
   }
   async function showPage(page,term){
     if(button.disabled)return;
-    const panel=document.querySelector('#tribunal-result');
-    panel.hidden=true;
-    panel.replaceChildren();
     button.disabled=true;
     out.textContent='A consultar o JURIS… A pesquisa pode demorar alguns segundos.';
     try{
@@ -512,59 +509,18 @@ async function searchWeb(event){
       <div data-groups></div>
       ${active!==query?`<p>Pesquisa aproximada de «${esc(query)}».</p>`:''}
       ${notice?`<p>${esc(notice)}</p>`:''}
-      ${aiConfig.enabled && links.length?'<small>«Ler com IA» envia o texto da fonte à OpenAI e pode gerar custos.</small>':''}
-      ${links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.description||link.url)}</p>${link.summary?`<p>${esc(link.summary)}</p>`:''}<div class="actions">${aiConfig.enabled?`<button class="secondary" data-preview="${index}">Ler com IA</button>`:''}<button data-import="${index}">Importar conteúdo</button></div></article>`).join('')}
+      ${links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.description||link.url)}</p>${link.summary?`<p>${esc(link.summary)}</p>`:''}<div class="actions"><button data-import="${index}">Importar conteúdo</button></div></article>`).join('')}
       <div class="actions">${page>1?'<button class="secondary" data-dir="-1">Anterior</button>':''}${total>page*5?'<button class="secondary" data-dir="1">Seguinte</button>':''}</div>
       ${links.length?'':'<p>Experimente outros termos ou consulte o portal directamente.</p>'}`;
       updateGroups();
       out.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>showPage(page+Number(b.dataset.dir),active));
       out.querySelectorAll('[data-import]').forEach(b=>b.onclick=()=>sourceDialog(links[b.dataset.import]));
-      out.querySelectorAll('[data-preview]').forEach(b=>b.onclick=()=>readTribunal(links[b.dataset.preview].url));
     }catch(error){out.textContent=error.message;}finally{button.disabled=false;}
   }
   await showPage(1);
 }
 function renderAI(result) {
   return `<header class="card-head"><h2>Análise assistida por IA</h2><span class="badge">${esc(result.model)}</span></header><div class="card-body"><h3>Contexto e alcance</h3><p class="notes">${esc(result.summary)}</p><small>${result.sourceCount} fontes enviadas · ${date(result.checkedAt)}</small></div>${result.findings.map((f) => `<article class="analysis-result"><h3><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.sourceId)} · ${esc(f.title)}</a></h3><small>${esc(f.provenance)}</small><blockquote>${esc(f.excerpt)}</blockquote><p class="notes">${esc(f.analysis)}</p><h3>Diferenças e pontos a confirmar</h3><p class="notes">${esc(f.differences)}</p></article>`).join("")}${!result.findings.length ? '<div class="card-body"><p>Não há conclusões com excertos confirmados para apresentar.</p></div>' : ""}<div class="card-body"><h3>Limitações da leitura</h3><ul>${result.limitations.map((l) => `<li>${esc(l)}</li>`).join("")}</ul><details><summary>Fontes efectivamente enviadas</summary><ul>${result.sourceScope.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.id)} · ${esc(s.title)}</a>${s.truncated ? " (texto parcial)" : ""}</li>`).join("")}</ul></details></div>`;
-}
-async function readTribunal(url) {
-  const panel = document.querySelector("#tribunal-result");
-  const target = document.createElement("div");
-  const close = document.createElement("button");
-  close.className = "secondary";
-  close.textContent = "Fechar leitura";
-  close.onclick = () => { panel.hidden = true; panel.replaceChildren(); };
-  panel.replaceChildren(close,target);
-  panel.hidden = false;
-  panel.scrollIntoView({block:"start"});
-  target.innerHTML =
-    '<div class="card-body">A obter o documento oficial e a preparar a análise…</div>';
-  try {
-    const result = await api("/tribunal/read", {
-      method: "POST",
-      body: { url },
-    });
-    target.innerHTML =
-      renderAI(result.analysis) +
-      `<div class="card-body"><button id="import-read-source" class="secondary">Importar esta fonte na biblioteca</button><h3 class="section-gap">Ligações encontradas na página</h3><p class="muted">Estes documentos ainda não foram lidos. Seleccione uma ligação para a consultar.</p>${result.page.links.length ? result.page.links.map((link, index) => `<div class="source-link"><span class="source-info"><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></span><button class="secondary" data-read-link="${index}">Ler com IA</button></div>`).join("") : "<p>Não foram encontradas outras ligações a acórdãos nesta fonte.</p>"}</div>`;
-    target.querySelector("#import-read-source").onclick = () =>
-      sourceDialog(result.page);
-    target.querySelectorAll("[data-read-link]").forEach(
-      (b) =>
-        (b.onclick = () => {
-          const link = result.page.links[Number(b.dataset.readLink)];
-          readTribunal(link.url);
-        }),
-    );
-  } catch (error) {
-    target.innerHTML = `<div class="card-body"><p class="error" role="alert">${esc(error.message)}</p><p>Abra a fonte no portal ou importe um PDF/transcrição na biblioteca para analisar o conteúdo disponível.</p><button id="manual-source" class="secondary">Importar manualmente</button></div>`;
-    target.querySelector("#manual-source").onclick = () =>
-      sourceDialog({ url });
-    const retry=document.createElement("button");
-    retry.textContent="Pesquisar nos repositórios";
-    retry.onclick=()=>document.querySelector("#research input").focus();
-    target.firstElementChild.append(retry);
-  }
 }
 async function fileBase64(file) {
   return new Promise((resolve, reject) => {
