@@ -47,6 +47,8 @@ Não há OCR para PDFs digitalizados. EML é tratado como texto bruto (sem desco
 
 ## Activar a OpenAI no Render
 
+Em **Biblioteca jurídica → Pesquisar acórdãos de Moçambique**, introduza um assunto ou referência pública. A pesquisa web da OpenAI usa apenas esses termos e restringe os resultados ao domínio do Tribunal Supremo e aos portais autorizados, incluindo o [JURIS](https://juris.ts.gov.mz/). Cada pesquisa pode gerar custos. Pode definir `OPENAI_SEARCH_MODEL` no serviço para escolher um modelo compatível com a ferramenta web_search. As referências encontradas são candidatas a consulta. O texto só entra na biblioteca após importação. Se o portal bloquear a leitura, abra a ligação e importe o PDF ou a transcrição.
+
 1. Crie uma chave no projecto pretendido da OpenAI: https://platform.openai.com/api-keys.
 2. Em **Render → lex-advogados → Environment**, adicione `OPENAI_API_KEY` como variável secreta e guarde com novo deploy. Nunca coloque a chave no GitHub ou no navegador.
 3. `OPENAI_MODEL` usa `gpt-4.1-mini` por defeito e pode ser alterado para outro modelo com Responses API e Structured Outputs. Configure limites de despesa no projecto OpenAI; as chamadas podem gerar custos.

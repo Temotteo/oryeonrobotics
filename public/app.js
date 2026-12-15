@@ -152,7 +152,7 @@ function shell() {
   if (view === "sources")
     document
       .querySelector("#content")
-      .insertAdjacentHTML("afterbegin", tribunalReader());
+      .insertAdjacentHTML("afterbegin", researchPanel()+tribunalReader());
   bind();
 }
 const head = (title, description, button = "") =>
@@ -359,7 +359,7 @@ function dashboard() {
 }
 function officialLinks() {
   return [
-    ["J", "MozJuris", "Jurisprudência", "mozjuris.ts.gov.mz"],
+    ["J", "JURIS", "Jurisprudência moçambicana", "juris.ts.gov.mz"], ["J", "MozJuris", "Jurisprudência", "mozjuris.ts.gov.mz"],
     ["T", "Tribunal Supremo", "Portal institucional", "ts.gov.mz"],
     ["L", "MozLex", "Legislação", "mozlex.ts.gov.mz"],
   ]
@@ -395,7 +395,7 @@ function library() {
       "Construa a base de referências para os seus processos.",
       `<button data-action="new-source">${icon("plus")} &nbsp; Importar fonte</button>`,
     ) +
-    `<section class="card"><div class="card-body"><h2>Importar pelo navegador</h2><p>Faça a verificação humana no portal e seleccione vários acórdãos. A extensão envia os PDFs para a sua biblioteca, mantendo os cookies no navegador.</p><div class="actions"><button data-action="browser-import">Ligar extensão e importar em lote</button><button class="secondary" data-action="refresh-library">Actualizar biblioteca</button></div></div></section><div class="notice">A comparação utiliza apenas as fontes que importar. Os portais podem bloquear consultas automáticas; nesse caso, abra o documento oficial e importe o texto com a respectiva ligação.</div><div class="dashboard-grid"><section class="card"><header class="card-head"><h2>Referências importadas</h2><span class="badge">${sources.length} fontes</span></header>${sources.length ? sources.map((s) => `<article class="source-item"><h3>${esc(s.title)}</h3><a class="source-url" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a><p class="muted"><small>${esc(s.provenance)}</small></p><div class="actions"><small>Importado em ${date(s.created_at)}</small>${s.has_file ? `<a href="/api/sources/${s.id}/file">Descarregar PDF original</a>` : ""}<button class="ghost" data-delete-source="${s.id}">Remover</button></div></article>`).join("") : empty("Uma biblioteca com origem identificada", "Importe uma decisão ou diploma de um dos três portais para começar a comparar.", `<button class="secondary" data-action="new-source">Importar primeira fonte</button>`, "book")}</section><section class="card"><header class="card-head"><h2>Portais oficiais</h2></header><div class="card-body">${officialLinks()}</div></section></div>`
+    `<section class="card"><div class="card-body"><h2>Importar pelo navegador</h2><p>Faça a verificação humana no portal e seleccione vários acórdãos. A extensão envia os PDFs para a sua biblioteca, mantendo os cookies no navegador.</p><div class="actions"><button data-action="browser-import">Ligar extensão e importar em lote</button><button class="secondary" data-action="refresh-library">Actualizar biblioteca</button></div></div></section><div class="notice">A comparação utiliza apenas as fontes que importar. Os portais podem bloquear consultas automáticas; nesse caso, abra o documento oficial e importe o texto com a respectiva ligação.</div><div class="dashboard-grid"><section class="card"><header class="card-head"><h2>Referências importadas</h2><span class="badge">${sources.length} fontes</span></header>${sources.length ? sources.map((s) => `<article class="source-item"><h3>${esc(s.title)}</h3><a class="source-url" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.url)}</a><p class="muted"><small>${esc(s.provenance)}</small></p><div class="actions"><small>Importado em ${date(s.created_at)}</small>${s.has_file ? `<a href="/api/sources/${s.id}/file">Descarregar PDF original</a>` : ""}<button class="ghost" data-delete-source="${s.id}">Remover</button></div></article>`).join("") : empty("Uma biblioteca com origem identificada", "Importe uma decisão ou diploma de um dos portais para começar a comparar.", `<button class="secondary" data-action="new-source">Importar primeira fonte</button>`, "book")}</section><section class="card"><header class="card-head"><h2>Portais oficiais</h2></header><div class="card-body">${officialLinks()}</div></section></div>`
   );
 }
 function browserImportDialog() {
@@ -450,6 +450,31 @@ function browserImportDialog() {
   );
   modal.showModal();
 }
+function researchPanel(){
+  return `<section class="card"><header class="card-head"><h2>Pesquisar acórdãos de Moçambique</h2><a href="https://juris.ts.gov.mz/" target="_blank" rel="noopener noreferrer">Abrir JURIS</a></header>
+  <div class="card-body"><form id="research"><label>Assunto ou referência pública<input name="query" required maxlength="200" placeholder="Ex. despedimento sem justa causa ou 35/22-L"></label>
+  <p class="muted">Pesquisa na Internet em fontes do Tribunal Supremo, incluindo PDFs indexados. Só os termos escritos aqui são enviados à OpenAI. Evite dados confidenciais.</p>
+  ${aiConfig.enabled?'<button>Pesquisar na Internet</button>':'<p class="notice">Configure a chave OpenAI no Render para pesquisar dentro da Lex. Pode abrir o JURIS directamente.</p>'}
+  </form><div id="research-results" aria-live="polite"></div></div></section>`;
+}
+async function searchWeb(event){
+  event.preventDefault();
+  const form=event.currentTarget,button=form.querySelector('button'),out=form.nextElementSibling;
+  if(!button||button.disabled)return;
+  button.disabled=true;
+  out.textContent='A pesquisar referências nos repositórios públicos…';
+  try{
+    const {links}=await api('/tribunal/search',{method:'POST',body:{query:form.elements.query.value}});
+    out.innerHTML=links.length?`<p class="notice section-gap">Referências encontradas na Internet. Confirme o documento original antes de o importar. O portal pode pedir verificação humana.</p>`+links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.url)}</p><div class="actions"><button class="secondary" data-preview="${index}">Ler com IA</button><button data-import="${index}">Importar fonte</button></div></article>`).join(''):'Não foram encontradas referências oficiais para estes termos. Tente outra expressão ou abra o JURIS.';
+    out.querySelectorAll('[data-import]').forEach(b=>b.onclick=()=>sourceDialog(links[b.dataset.import]));
+    out.querySelectorAll('[data-preview]').forEach(b=>b.onclick=()=>{
+      const reader=document.querySelector('#tribunal-form');
+      reader.elements.url.value=links[b.dataset.preview].url;
+      reader.scrollIntoView({block:'start'});
+      reader.requestSubmit();
+    });
+  }catch(error){out.textContent=error.message;}finally{button.disabled=false;}
+}
 function tribunalReader() {
   return `<section class="card"><header class="card-head"><h2>Acórdãos do Tribunal Supremo · Leitura com IA</h2>${icon("book")}</header><div class="card-body"><p>Leia a <a href="${esc(aiConfig.tribunalUrl)}" target="_blank" rel="noopener noreferrer">página de acórdãos</a> e escolha as decisões que pretende consultar. Cada leitura abre apenas a ligação seleccionada.</p>${!aiConfig.enabled ? '<div class="notice">A IA está por configurar. No Render, adicione OPENAI_API_KEY ao Environment do serviço. A chave fica apenas no servidor.</div>' : ""}<form id="tribunal-form"><label>Página ou PDF oficial<input name="url" type="url" required value="${esc(aiConfig.tribunalUrl)}"></label><button type="submit" ${aiConfig.enabled ? "" : "disabled"}>Ler fonte com OpenAI</button><p><small>Envia apenas o texto desta fonte pública à OpenAI. Pode gerar custos de API. Não envia processos nesta leitura.</small></p></form></div><div id="tribunal-result" aria-live="polite"></div></section>`;
 }
@@ -486,6 +511,10 @@ async function readTribunal(url) {
     target.innerHTML = `<div class="card-body"><p class="error" role="alert">${esc(error.message)}</p><p>Abra a fonte no portal ou importe um PDF/transcrição na biblioteca para analisar o conteúdo disponível.</p><button id="manual-source" class="secondary">Importar manualmente</button></div>`;
     target.querySelector("#manual-source").onclick = () =>
       sourceDialog({ url });
+    const retry=document.createElement("button");
+    retry.textContent="Pesquisar nos repositórios";
+    retry.onclick=()=>document.querySelector("#research input").focus();
+    target.firstElementChild.append(retry);
   } finally {
     button.disabled = false;
     button.textContent = "Ler fonte com OpenAI";
@@ -583,6 +612,8 @@ async function openCase(id) {
   window.scrollTo(0, 0);
 }
 function bind() {
+  const research=document.querySelector('#research');
+  if(research)research.onsubmit=searchWeb;
   bindWork();
   const filterAgenda = document.querySelector("#work-filter");
   if (filterAgenda)

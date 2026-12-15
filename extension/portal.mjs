@@ -1,4 +1,5 @@
 export const PORTALS = [
+  "juris.ts.gov.mz",
   "ts.gov.mz",
   "www.ts.gov.mz",
   "mozjuris.ts.gov.mz",

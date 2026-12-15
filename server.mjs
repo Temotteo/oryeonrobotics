@@ -18,6 +18,7 @@ import {
 } from "./lib/legal.mjs";
 import { extractText } from "./lib/extract.mjs";
 import { analyseWithAI, aiConfiguration } from "./lib/ai.mjs";
+import { research } from "./lib/research.mjs";
 import {
   issueImportSession,
   importToken,
@@ -316,6 +317,10 @@ export async function createApp(db, options = {}) {
           model: config.model,
           tribunalUrl: TRIBUNAL_URL,
         });
+      }
+      if(path==="/api/tribunal/search" && method==="POST"){
+        const query=field((await body(req)).query,"assunto ou referência",200);
+        return send(200,await useAI(user.id,()=>research(query,aiConfig)));
       }
       if (path === "/api/tribunal/read" && method === "POST") {
         const b = await body(req);
