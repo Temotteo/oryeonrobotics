@@ -457,7 +457,7 @@ function browserImportDialog() {
 function researchPanel(){
   return `<section class="card"><header class="card-head"><h2>Pesquisar acórdãos de Moçambique</h2><a href="https://juris.ts.gov.mz/" target="_blank" rel="noopener noreferrer">Abrir JURIS</a></header>
   <div class="card-body"><form id="research"><label>Assunto ou referência pública<input name="query" required maxlength="200" placeholder="Ex. despedimento ou recurso"></label>
-  <p class="muted">A Lex pesquisa no JURIS os termos indicados e uma variante próxima, quando disponível. Evite dados confidenciais.</p>
+  <p class="muted">A Lex pesquisa no JURIS os termos indicados e até duas variantes relacionadas. Evite dados confidenciais.</p>
   <label class="consent"><input name="exact" type="checkbox"> Pesquisar apenas os termos introduzidos</label>
   ${aiConfig.enabled?'<label class="consent"><input name="fallback" type="checkbox" checked> Se o JURIS falhar ou não encontrar resultados, pesquisar também na Internet com a OpenAI (pode ter custos).</label>':''}
   <button>Pesquisar no JURIS</button></form><div id="research-results" aria-live="polite"></div><div id="tribunal-result" aria-live="polite" hidden></div></div></section>`;
@@ -466,7 +466,29 @@ async function searchWeb(event){
   event.preventDefault();
   const form=event.currentTarget,button=form.querySelector('button'),out=form.nextElementSibling;
   const query=form.elements.query.value.trim(),fallback=!!form.elements.fallback?.checked;
-  let groups=[];
+  const searchId=Symbol();
+  form.searchId=searchId;
+  let groups=[],pending=[],warnings=[],active=query;
+  function updateGroups(){
+    if(form.searchId!==searchId)return;
+    const tabs=out.querySelector('[data-groups]');
+    if(!tabs)return;
+    tabs.innerHTML=`${groups.length>1?`<div class="actions">${groups.map((g,i)=>`<button class="secondary" data-term="${i}" ${g.term===active?'disabled':''}>${esc(g.term)} (${esc(g.total)})</button>`).join('')}</div>`:''}
+      ${pending.length?`<p class="muted">Ainda a pesquisar por ${esc(pending.join(', '))}…</p>`:''}
+      ${warnings.map(w=>`<p class="muted">${esc(w)}</p>`).join('')}`;
+    tabs.querySelectorAll('[data-term]').forEach(b=>b.onclick=()=>showPage(1,groups[b.dataset.term].term));
+  }
+  async function finishTerm(term){
+    try{
+      const data=await api('/tribunal/search',{method:'POST',body:{query:term,page:1,exact:true,fallback:false}});
+      if(data.links.length)groups.push(data);
+      else if(data.notice)warnings.push(data.notice);
+    }catch(error){warnings.push(error.message);}
+    finally{
+      pending=pending.filter(t=>t!==term);
+      updateGroups();
+    }
+  }
   async function showPage(page,term){
     if(button.disabled)return;
     const panel=document.querySelector('#tribunal-result');
@@ -479,18 +501,22 @@ async function searchWeb(event){
       const result=cached || await api('/tribunal/search',{method:'POST',body:{
         query:term||query,page,fallback:!term && fallback,exact:!!term || form.elements.exact.checked
       }});
-      if(result.groups)groups=result.groups;
       const {links,source='JURIS',total,notice}=result;
-      const active=result.term||term||query;
+      active=result.term||term||query;
+      if(!term && source==='JURIS' && links.length){
+        groups=result.groups||[result];
+        pending=result.pending||[];
+        pending.forEach(finishTerm);
+      }
       out.innerHTML=`<h3 class="section-gap">${esc(source)} · ${esc(active)} ${total?'· '+total+(total===1?' resultado':' resultados'):''}</h3>
-      ${groups.length>1?`<div class="actions">${groups.map((g,i)=>`<button class="secondary" data-term="${i}" ${g.term===active?'disabled':''}>${esc(g.term)} (${esc(g.total)})</button>`).join('')}</div>`:''}
+      <div data-groups></div>
       ${active!==query?`<p>Pesquisa aproximada de «${esc(query)}».</p>`:''}
       ${notice?`<p>${esc(notice)}</p>`:''}
       ${aiConfig.enabled && links.length?'<small>«Ler com IA» envia o texto da fonte à OpenAI e pode gerar custos.</small>':''}
-      ${links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.description||link.url)}</p><div class="actions">${aiConfig.enabled?`<button class="secondary" data-preview="${index}">Ler com IA</button>`:''}<button data-import="${index}">Importar conteúdo</button></div></article>`).join('')}
+      ${links.map((link,index)=>`<article class="source-item"><h3><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.title)}</a></h3><p class="source-url">${esc(link.description||link.url)}</p>${link.summary?`<p>${esc(link.summary)}</p>`:''}<div class="actions">${aiConfig.enabled?`<button class="secondary" data-preview="${index}">Ler com IA</button>`:''}<button data-import="${index}">Importar conteúdo</button></div></article>`).join('')}
       <div class="actions">${page>1?'<button class="secondary" data-dir="-1">Anterior</button>':''}${total>page*5?'<button class="secondary" data-dir="1">Seguinte</button>':''}</div>
       ${links.length?'':'<p>Experimente outros termos ou consulte o portal directamente.</p>'}`;
-      out.querySelectorAll('[data-term]').forEach(b=>b.onclick=()=>showPage(1,groups[b.dataset.term].term));
+      updateGroups();
       out.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>showPage(page+Number(b.dataset.dir),active));
       out.querySelectorAll('[data-import]').forEach(b=>b.onclick=()=>sourceDialog(links[b.dataset.import]));
       out.querySelectorAll('[data-preview]').forEach(b=>b.onclick=()=>readTribunal(links[b.dataset.preview].url));

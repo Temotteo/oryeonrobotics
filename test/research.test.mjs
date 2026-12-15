@@ -1,4 +1,21 @@
-import {searchJuris,searchTerms,variant} from '../lib/research.mjs';
+import {searchJuris,searchTerms,variant,searchVariants} from '../lib/research.mjs';
+test('despedimento mostra a variante sem aguardar pelo portal lento',async()=>{
+  assert.deepEqual(searchVariants('despedimento'),['despedimento','despedido','despedir']);
+  const slow=Promise.withResolvers();
+  const request=url=>{
+    const term=url.searchParams.get('queries[freesearch]');
+    if(term==='despedimento')return slow.promise;
+    if(term==='despedir')return new Response('',{status:500});
+    return Response.json({queryRecordCount:47,records:[{ecli:'JURIS:MZ:TS:2025:4',sumario:'<b>Texto</b> público'}]});
+  };
+  const {pending,groups,notice}=await searchTerms('despedimento',1,false,request,5);
+  slow.resolve(Response.json({records:[]}));
+  assert.deepEqual(pending,['despedimento']);
+  assert.equal(groups[0].term,'despedido');
+  assert.equal(groups[0].total,47);
+  assert.equal(groups[0].links[0].summary,'Texto público');
+  assert.match(notice,/despedir/);
+});
 test('variantes por expressão, acento, plural e erro de escrita preservam referências',()=>{
   assert.equal(variant('casar'),'casamento');
   assert.equal(variant('divorcio'),'divórcio');
@@ -13,10 +30,10 @@ test('prioriza o termo inicial e limita variantes à primeira página',async()=>
     return Response.json({records:[{ecli:'JURIS:MZ:TS:2025:337'}]});
   };
   const {groups}=await searchTerms('casar',1,false,request);
-  assert.deepEqual(groups.map(g=>g.term),['casar','casamento']);
+  assert.deepEqual(groups.map(g=>g.term),['casar','casamento','matrimónio']);
   await searchTerms('casar',1,true,request);
   await searchTerms('casamento',2,false,request);
-  assert.deepEqual(calls,['casar','casamento','casar','casamento']);
+  assert.deepEqual(calls,['casar','casamento','matrimónio','casar','casamento']);
   const partial=await searchTerms('casar',1,false,url=>
     url.searchParams.get('queries[freesearch]')==='casar'?new Response('',{status:503}):request(url));
   assert.equal(partial.groups[0].term,'casamento');
