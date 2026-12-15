@@ -1,4 +1,27 @@
-import {searchJuris} from '../lib/research.mjs';
+import {searchJuris,searchTerms,variant} from '../lib/research.mjs';
+test('variantes por expressão, acento, plural e erro de escrita preservam referências',()=>{
+  assert.equal(variant('casar'),'casamento');
+  assert.equal(variant('divorcio'),'divórcio');
+  assert.equal(variant('despedimneto ilícito'),'despedimento ilícito');
+  assert.equal(variant('contratos'),'contrato');
+  assert.equal(variant('JURIS:MZ:TS:2025:337'),undefined);
+});
+test('prioriza o termo inicial e limita variantes à primeira página',async()=>{
+  const calls=[];
+  const request=async url=>{
+    calls.push(url.searchParams.get('queries[freesearch]'));
+    return Response.json({records:[{ecli:'JURIS:MZ:TS:2025:337'}]});
+  };
+  const {groups}=await searchTerms('casar',1,false,request);
+  assert.deepEqual(groups.map(g=>g.term),['casar','casamento']);
+  await searchTerms('casar',1,true,request);
+  await searchTerms('casamento',2,false,request);
+  assert.deepEqual(calls,['casar','casamento','casar','casamento']);
+  const partial=await searchTerms('casar',1,false,url=>
+    url.searchParams.get('queries[freesearch]')==='casar'?new Response('',{status:503}):request(url));
+  assert.equal(partial.groups[0].term,'casamento');
+  assert.match(partial.notice,/casar/);
+});
 test('JURIS consulta o portal directamente e valida referências e paginação',async()=>{
   const result=await searchJuris('recurso',2,async url=>{
     assert.equal(url.origin,'https://juris.ts.gov.mz');

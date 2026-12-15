@@ -18,7 +18,7 @@ import {
 } from "./lib/legal.mjs";
 import { extractText } from "./lib/extract.mjs";
 import { analyseWithAI, aiConfiguration } from "./lib/ai.mjs";
-import { research, searchJuris } from "./lib/research.mjs";
+import { research, searchTerms } from "./lib/research.mjs";
 import {
   issueImportSession,
   importToken,
@@ -323,12 +323,8 @@ export async function createApp(db, options = {}) {
         const query=field(b.query,"assunto ou referência",200);
         const page=b.page??1;
         if(!Number.isInteger(page)||page<1||page>10000)fail(400,"Página inválida.");
-        let notice;
-        try {
-          const direct=await searchJuris(query,page,options.jurisFetch);
-          if(direct.links.length)return send(200,{...direct,page,source:"JURIS"});
-          notice="O JURIS não devolveu resultados para esta pesquisa.";
-        }catch{notice="O JURIS não respondeu ou não permitiu concluir a consulta.";}
+        const {groups,notice}=await searchTerms(query,page,b.exact===true,options.jurisFetch);
+        if(groups.length)return send(200,{...groups[0],groups:groups.length>1?groups:undefined,notice,page,source:"JURIS"});
         if(page===1 && b.fallback===true && aiConfiguration(aiConfig).apiKey){
           const web=await useAI(user.id,()=>research(query,aiConfig));
           return send(200,{...web,notice,source:"Pesquisa web",page:1});
